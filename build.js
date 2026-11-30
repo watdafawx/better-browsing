@@ -70,8 +70,9 @@ function bundle(b) {
     `else new MutationObserver((_, o) => { if (document.documentElement) { o.disconnect(); start(); } }).observe(document, { childList: true });\n})();\n`;
 }
 
-fs.rmSync('dist', { recursive: true, force: true });
+// Only the userscript files: dist/better-browsing-ext/ (the unpacked extension Chrome loads) and the dev log live here too.
 fs.mkdirSync('dist', { recursive: true });
+for (const f of fs.readdirSync('dist')) if (/\.(user|meta)\.js$/.test(f)) fs.rmSync(path.join('dist', f), { force: true });
 for (const b of BUNDLES) {
   const version = versionOf(b), head = header(b, version), body = bundle(b);
   fs.writeFileSync(path.join('dist', `${b.file}.user.js`), `${head}\n${body}`);

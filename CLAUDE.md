@@ -4,7 +4,7 @@ Four userscripts, one per site (`dist/better-browsing-<reddit|instagram|x|pinter
 
 ## Commands
 
-- `npm run build`: writes every bundle and its `.meta.js` to `dist/` and prints each version and size.
+- `npm run build`: writes every userscript bundle and its `.meta.js` to `dist/` and prints each version and size. It only replaces `dist/*.user.js`/`*.meta.js`: `dist/better-browsing-ext/` (the extension Chrome loads, the main product) and `dist/bb-ext-dev.log` are left alone.
 - `npm test`, `npm run test:instagram`, `npm run test:x`, `npm run test:pinterest`: build, then the offline Playwright test of that site (`test/offline.mjs`, `test/instagram-offline.mjs`, `test/x-offline.mjs`, `test/pinterest-offline.mjs`) against that site's own bundle (`US_FILE=dist/….user.js` picks another, e.g. the combined one). Needs `npm install` and `npx playwright install chromium firefox` once. `BROWSER=firefox` runs a test in Firefox (Reddit and Instagram: only their second part; the first always runs in Chromium).
 - `npm run test:x:api` (`test/x-api-offline.mjs`): the X Fast UI engine (harvester, fetch/XHR tap, bridge, circuit breaker, model) against a fake webpack runtime, a fake GraphQL backend and payload fixtures; `BROWSER=firefox` for Firefox. Part of `test:all`.
 - `npm run test:x:fast` (`test/x-fast-home-offline.mjs`): the X Fast UI shell and Home view (M2) on a mock x.com whose fake X app fetches its own HomeTimeline: mount/hide, 0 extra boot requests, tabs, pagination, card shapes, scroll anchor, video policy, actions with rollback, every escape hatch, breaker and schema guard, the 250-row DOM cap, CPU guards; `BROWSER=firefox` for Firefox. Part of `test:all`.
