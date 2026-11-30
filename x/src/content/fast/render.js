@@ -283,21 +283,24 @@
   // The first video/GIF of a post that has a plain MP4 (best bitrate first, from the model)
   const videoOf = t => ((t && t.media) || []).find(m => (m.type === 'video' || m.type === 'gif') && safe(m.url));
   // "Not interested in this post": the same POST X's own menu sends (feedback_url from the timeline's feedback_actions)
-  async function notInterested(btn, id, ctx) {
+  async function notInterested(btn, id, ctx, undo) {
     const t = store.tweet(id);
-    if (!t || !t.notInterestedUrl || (btn && btn.classList.contains('busy'))) return;
+    if (!t || !t.notInterestedUrl || (btn && btn.classList.contains('busy'))) return false;
     let u;
-    try { u = new URL(t.notInterestedUrl, 'https://api.x.com'); } catch { return; }
+    try { u = new URL(t.notInterestedUrl, 'https://api.x.com'); } catch { return false; }
     if (btn) btn.classList.add('busy');
     const query = {}; u.searchParams.forEach((v, k) => { query[k] = v; });
     const r = await XBB.gql.rest('https://api.x.com' + u.pathname, { method: 'POST', query });
     if (btn) btn.classList.remove('busy');
-    if (r && r.ok) {
-      dismissMsg.set(id, 'Thanks. X will use this to make your timeline better.');
-      dismissed.add(id);
-      if (ctx && ctx.refresh) ctx.refresh(id);
-      else { const root = btn.getRootNode(); if (root && root.querySelectorAll) for (const a of root.querySelectorAll('article.tweet[data-id="' + id + '"]')) a.replaceWith(tweet(t, {})); }
-    } else fast.toast('Could not mark it as not interested' + (r && r.status ? ' (' + r.status + ')' : ''));
+    if (!(r && r.ok)) { fast.toast((undo ? 'Could not undo' : 'Could not mark it as not interested') + (r && r.status ? ' (' + r.status + ')' : '')); return false; }
+    if (undo) { dismissed.delete(id); undoKind.delete(id); dismissMsg.delete(id); fast.toast('Undone'); }
+    else { dismissMsg.set(id, 'Thanks. X will use this to make your timeline better.'); undoKind.set(id, 'ni'); dismissed.add(id); }
+    if (ctx && ctx.refresh) ctx.refresh(id);
+    else {
+      const root = (ctx && ctx.root) || (btn && btn.getRootNode());
+      if (root && root.querySelectorAll) for (const a of root.querySelectorAll('article.tweet[data-id="' + id + '"]')) a.replaceWith(tweet(t, {}));
+    }
+    return true;
   }
   async function download(btn, id) {
     const t = store.tweet(id), m = videoOf(t);
@@ -792,7 +795,10 @@
       else if (k === 'menu') postMenu(btn, id, ctx);
       else if (k === 'undo') {
         const t = store.tweet(id), kind = undoKind.get(id);
-        if (t && kind) { btn.disabled = true; userAction('un' + kind, t, Object.assign({}, ctx || {}, { root: (ctx && ctx.root) || btn.getRootNode() })); }
+        if (t && kind === 'ni') {   // X's own Undo sends the same feedback request again
+          btn.disabled = true;
+          notInterested(null, id, Object.assign({}, ctx || {}, { root: (ctx && ctx.root) || btn.getRootNode() }), true).then(ok => { if (!ok) btn.disabled = false; });
+        } else if (t && kind) { btn.disabled = true; userAction('un' + kind, t, Object.assign({}, ctx || {}, { root: (ctx && ctx.root) || btn.getRootNode() })); }
       }
       else if (k === 'copy') copyLink(btn, id, false);
       else if (k === 'share') copyLink(btn, id, true);
