@@ -250,6 +250,8 @@ dialog.lb video:hover::-webkit-media-controls-panel { opacity: 1 !important; poi
 .act .ic svg { width: 18.75px; height: 18.75px; }
 .act .n { min-width: 2.4ch; text-align: left; font-variant-numeric: tabular-nums; }
 .act.views { cursor: default; }
+.act:hover { color: var(--accent); }
+.act:hover .ic { background: var(--accent-soft); }
 .act[data-act="reply"]:hover, .act[data-act="bm"]:hover, .act[data-act="copy"]:hover, .act[data-act="dl"]:hover { color: var(--accent); }
 .act[data-act="reply"]:hover .ic, .act[data-act="bm"]:hover .ic, .act[data-act="copy"]:hover .ic, .act[data-act="dl"]:hover .ic { background: var(--accent-soft); }
 .act.busy { opacity: .5; pointer-events: none; }
@@ -265,7 +267,13 @@ dialog.lb video:hover::-webkit-media-controls-panel { opacity: 1 !important; poi
 .actions .group { display: inline-flex; }
 .menu[popover] { margin: 0; inset: auto; position: fixed; padding: 4px 0; min-width: 180px; border: 0; border-radius: 12px; background: var(--bg-elev); color: var(--text); box-shadow: var(--shadow); }
 .menu[popover] button { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 16px; font-weight: 700; }
-.menu[popover] button:hover { background: var(--bg-2); }
+.menu[popover] button:hover, .menu[popover] button:focus-visible { background: var(--bg-2); }
+.menu[popover] button.danger { color: var(--like); }
+.menu[popover] button svg { width: 20px; height: 20px; flex: none; }
+.menu[popover] button.armed { background: var(--like-soft); }
+.head .more-btn { margin-left: auto; flex: none; width: 34px; height: 34px; margin-top: -6px; margin-bottom: -6px; border-radius: 50%; display: grid; place-items: center; color: var(--muted); transition: background-color .12s, color .12s; }
+.head .more-btn svg { width: 18.75px; height: 18.75px; }
+.head .more-btn:hover, .head .more-btn[aria-expanded="true"] { color: var(--accent); background: var(--accent-soft); }
 .btn { padding: 0 16px; height: 36px; border-radius: 999px; font-weight: 700; font-size: 15px; background: var(--text); color: var(--bg); }
 .btn:hover { opacity: .9; }
 

@@ -24,6 +24,10 @@
     bm: '<path d="M6.5 4h11v16.5L12 16.8l-5.5 3.7z"/>',
     copy: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
     dl: '<path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19h14"/>',
+    more: '<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3"/>',
+    mute: '<path d="M4 9.5v5h4l5 4v-13l-5 4zM17 9.5l4 5M21 9.5l-4 5"/>',
+    block: '<circle cx="12" cy="12" r="8.5"/><path d="m6 6 12 12"/>',
+    unfollow: '<circle cx="10" cy="8" r="4"/><path d="M3 20a7 7 0 0 1 11-5.7M17 15l4 4M21 15l-4 4"/>',
     ni: '<circle cx="12" cy="12" r="8.5"/><path d="M8.8 16c1.7-1.9 4.7-1.9 6.4 0M9.2 10h.01M14.8 10h.01"/>',
     share: '<path d="M12 3v12M7.5 7.5 12 3l4.5 4.5M5 14v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5"/>',
     check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
@@ -119,7 +123,8 @@
       badge(u),
       h('span', { class: 'handle' }, '@' + u.screenName),
       t.createdAtMs ? h('span', { class: 'dot' }, '·') : null,
-      t.createdAtMs ? h('a', { class: 'when', href: p }, h('time', { datetime: t.createdAt || '', title: full(t.createdAtMs) }, rel(t.createdAtMs))) : null);
+      t.createdAtMs ? h('a', { class: 'when', href: p }, h('time', { datetime: t.createdAt || '', title: full(t.createdAtMs) }, rel(t.createdAtMs))) : null,
+      small ? null : h('button', { class: 'more-btn', type: 'button', 'data-act': 'menu', 'data-id': t.id, 'aria-label': 'More', title: 'More', 'aria-haspopup': 'menu' }, icon('more')));
   }
 
   // ---------- rich text: mentions, hashtags and links from the entities, found by their text ----------
@@ -280,14 +285,15 @@
   // "Not interested in this post": the same POST X's own menu sends (feedback_url from the timeline's feedback_actions)
   async function notInterested(btn, id, ctx) {
     const t = store.tweet(id);
-    if (!t || !t.notInterestedUrl || btn.classList.contains('busy')) return;
+    if (!t || !t.notInterestedUrl || (btn && btn.classList.contains('busy'))) return;
     let u;
     try { u = new URL(t.notInterestedUrl, 'https://api.x.com'); } catch { return; }
-    btn.classList.add('busy');
+    if (btn) btn.classList.add('busy');
     const query = {}; u.searchParams.forEach((v, k) => { query[k] = v; });
     const r = await XBB.gql.rest('https://api.x.com' + u.pathname, { method: 'POST', query });
-    btn.classList.remove('busy');
+    if (btn) btn.classList.remove('busy');
     if (r && r.ok) {
+      dismissMsg.set(id, 'Thanks. X will use this to make your timeline better.');
       dismissed.add(id);
       if (ctx && ctx.refresh) ctx.refresh(id);
       else { const root = btn.getRootNode(); if (root && root.querySelectorAll) for (const a of root.querySelectorAll('article.tweet[data-id="' + id + '"]')) a.replaceWith(tweet(t, {})); }
@@ -322,7 +328,6 @@
         s.likeRetweet === false ? null : act('lrt', v.liked && v.retweeted ? 'Undo like and retweet' : 'Like and retweet', undefined, v.liked && v.retweeted),
         act('bm', 'Bookmark', undefined, v.bookmarked),
         videoOf(t) ? act('dl', 'Download video') : null,
-        t.notInterestedUrl ? act('ni', 'Not interested in this post (X shows you fewer like it)') : null,
         s.embedLink === false ? null : act('copy', 'Copy link for Discord (shows the tweet and its video in the chat)'),
         act('share', 'Copy link to post')));
   }
@@ -349,6 +354,7 @@
   const expanded = new Set();
   const trCache = new Map();        // id -> { text, srcLang, provider, open }
   const trBusy = new Set();
+  const dismissMsg = new Map();     // id -> what the collapsed note says
   const dismissed = new Set();      // posts marked Not interested this session (collapsed to a note)
   const showAlt = new Set();        // ids whose X-supplied other version of the text is shown (original <-> translation)
   const trxOpen = new Set();        // ids whose "auto-translate this language" row is open
@@ -493,7 +499,7 @@
   }
   function tweet(t, row = {}) {
     if (!t) return fallback(row.id, 'This post could not be shown here.');
-    if (dismissed.has(t.id)) return h('article', { class: 'tweet tomb', 'data-id': t.id }, h('div', { class: 'body' }, h('span', null, 'Thanks. X will use this to make your timeline better.')));
+    if (dismissed.has(t.id)) return h('article', { class: 'tweet tomb', 'data-id': t.id }, h('div', { class: 'body' }, h('span', null, dismissMsg.get(t.id) || 'Thanks. X will use this to make your timeline better.')));
     if (t.unavailable || t.type !== 'tweet') return fallback(t.id, t.reason);
     try {
       const long = t.isLongform && !expanded.has(t.id) && !row.focal;
@@ -634,6 +640,66 @@
     try { menu.showPopover(); } catch { toggle('rt', id); }
   }
 
+
+  // The "..." menu of a post: Not interested, Unfollow, Mute, Block (the same calls X's own menu makes)
+  let pmenu = null, pctx = null;
+  async function userAction(kind, t, ctx) {
+    const u = t.author || {}, id = t.id, who = '@' + (u.screenName || '');
+    if (!u.id) return;
+    const spec = {
+      unfollow: ['/i/api/1.1/friendships/destroy.json', { include_profile_interstitial_type: '1', skip_status: 'true', user_id: u.id }, 'Unfollowed ' + who, "Couldn't unfollow " + who],
+      mute: ['/i/api/1.1/mutes/users/create.json', { user_id: u.id }, 'Muted ' + who, "Couldn't mute " + who],
+      block: ['/i/api/1.1/blocks/create.json', { user_id: u.id, skip_status: '1' }, 'Blocked ' + who, "Couldn't block " + who]
+    }[kind];
+    const r = await XBB.gql.rest(spec[0], { method: 'POST', form: true, body: spec[1] });
+    if (!(r && r.ok)) { fast.toast(spec[3] + (r && r.status ? ' (' + r.status + ')' : '')); return; }
+    fast.toast(spec[2]);
+    if (kind === 'unfollow') { u.followingState = 'none'; return; }
+    dismissMsg.set(id, spec[2] + '. Their posts will stop showing up as you refresh.');
+    dismissed.add(id);
+    if (ctx && ctx.refresh) ctx.refresh(id);
+    else if (ctx && ctx.root) for (const a of ctx.root.querySelectorAll('article.tweet[data-id="' + id + '"]')) a.replaceWith(tweet(t, {}));
+  }
+  function postMenu(btn, id, ctx) {
+    const t = store.tweet(id);
+    if (!t) return;
+    const root = btn.getRootNode();
+    if (!pmenu || !pmenu.isConnected) {
+      pmenu = h('div', { class: 'menu pmenu', popover: 'auto' });
+      pmenu.addEventListener('click', e => {
+        const b = e.target.closest('[data-pm]');
+        if (!b) return;
+        const tw = store.tweet(pmenu.dataset.id), k = b.dataset.pm;
+        if (!tw) return;
+        if (k === 'block' && !b.classList.contains('armed')) {   // X asks first; so do we
+          b.classList.add('armed');
+          b.querySelector('span').textContent = 'Click again to block @' + (tw.author.screenName || '');
+          return;
+        }
+        try { pmenu.hidePopover(); } catch {}
+        if (k === 'ni') notInterested(null, tw.id, pctx);
+        else userAction(k, tw, pctx);
+      });
+      root.append(pmenu);
+    }
+    if (typeof pmenu.showPopover !== 'function') return;
+    pctx = Object.assign({}, ctx || {}, { root: (ctx && ctx.root) || root });
+    const u = t.author || {}, who = '@' + (u.screenName || ''), mine = u.id && fast.me && fast.me().id === u.id;
+    const item = (k, ic, label, danger) => h('button', { type: 'button', 'data-pm': k, class: danger ? 'danger' : null }, icon(ic), h('span', null, label));
+    pmenu.replaceChildren(...[
+      t.notInterestedUrl ? item('ni', 'ni', 'Not interested in this post') : null,
+      !mine && u.id && u.followingState === 'following' ? item('unfollow', 'unfollow', 'Unfollow ' + who) : null,
+      !mine && u.id ? item('mute', 'mute', 'Mute ' + who) : null,
+      !mine && u.id ? item('block', 'block', 'Block ' + who, true) : null
+    ].filter(Boolean));
+    if (!pmenu.children.length) { fast.toast('Nothing to do here'); return; }
+    pmenu.dataset.id = id;
+    const r = btn.getBoundingClientRect();
+    pmenu.style.left = Math.max(8, Math.min(innerWidth - 260, r.right - 240)) + 'px';
+    pmenu.style.top = Math.min(r.bottom + 4, Math.max(8, innerHeight - 220)) + 'px';
+    try { pmenu.showPopover(); } catch {}
+  }
+
   // ---------- delegated clicks (one listener on the shadow root, see shell.js) ----------
   // ctx: { root, refresh(id) } from the view. Returns true when it handled the click.
   function click(e, ctx) {
@@ -706,7 +772,7 @@
       else if (k === 'rt') { if (e.shiftKey || XBB.settings.quickRetweet === false) rtMenu(btn, id, ctx.root); else toggle('rt', id); }
       else if (k === 'lrt') likeRetweet(id);
       else if (k === 'dl') download(btn, id);
-      else if (k === 'ni') notInterested(btn, id, ctx);
+      else if (k === 'menu') postMenu(btn, id, ctx);
       else if (k === 'copy') copyLink(btn, id, false);
       else if (k === 'share') copyLink(btn, id, true);
       else if (k === 'reply') {
