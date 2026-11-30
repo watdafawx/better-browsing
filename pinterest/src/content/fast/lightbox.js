@@ -59,19 +59,37 @@
     }
     return full.get(id);
   }
+  const REL_MAX = 200;
+  // one related page; st is the pin's paged state { id, pins, ids, bookmark, ended, busy } (ids is what prev/next walks)
+  function relCall(st, bm) {
+    const o = { pin_id: String(st.id), context_pin_ids: [] };
+    if (bm) o.bookmarks = [bm];
+    return api().call('RelatedModulesResource/get', o, { vars: { id: st.id }, guard: PIN.model.isFeed }).then(r => {
+      if (!r.ok) return { ok: false, kind: r.kind, fresh: [] };
+      const f = PIN.model.extractFeed(r.data);
+      const fresh = f.pins.filter(p => p.id !== st.id && !st.ids.includes(p.id)).slice(0, REL_MAX - st.pins.length);
+      for (const p of fresh) { st.pins.push(p); st.ids.push(p.id); if (!known.has(p.id)) known.set(p.id, p); }
+      st.bookmark = typeof r.bookmark === 'string' ? r.bookmark : '';
+      st.ended = !st.bookmark || st.bookmark === '-end-' || st.pins.length >= REL_MAX || !fresh.length;
+      return { ok: true, fresh };
+    });
+  }
   function getRelated(id) {
     if (!related.has(id)) {
-      const p = api().call('RelatedModulesResource/get', { pin_id: String(id), context_pin_ids: [] }, { vars: { id }, guard: PIN.model.isFeed })
-        .then(r => {
-          if (!r.ok) { related.delete(id); return { ok: false, pins: [], kind: r.kind }; }
-          const f = PIN.model.extractFeed(r.data);
-          const pins = f.pins.filter(p => p.id !== id).slice(0, 60);
-          for (const p of pins) if (!known.has(p.id)) known.set(p.id, p);
-          return { ok: true, pins };
-        });
+      const st = { id, pins: [], ids: [], bookmark: '', ended: false, busy: null };
+      const p = relCall(st, '').then(r => {
+        if (!r.ok) { related.delete(id); return { ok: false, pins: [], ids: [], kind: r.kind }; }
+        return Object.assign(st, { ok: true });
+      });
       related.set(id, p);
     }
     return related.get(id);
+  }
+  // the next related page; resolves once it is in (the same promise while one is in flight)
+  function relMore(st) {
+    if (!st || st.ended) return Promise.resolve();
+    if (!st.busy) st.busy = relCall(st, st.bookmark).then(r => { st.busy = null; if (r.ok) addRel(st, r.fresh); }, () => { st.busy = null; });
+    return st.busy;
   }
   function getComments(pin) {
     const agg = pin.aggregatedId;
@@ -148,6 +166,7 @@
       if (!can) e.preventDefault();
     }, { passive: false });
     stage.addEventListener('wheel', onWheel, { passive: false });
+    relSec.addEventListener('scroll', () => relNear(), { passive: true });
     box.addEventListener('pointerdown', onDown);
     box.addEventListener('pointermove', onMove);
     box.addEventListener('pointerup', onUp);
@@ -184,12 +203,16 @@
   let moreBusy = false;
   function loadMore(go) {
     const depth = fast.ov.get().depth - 1, more = mores.get(depth);
-    if (!more || moreBusy) return;
+    const say = m => { if (go && fast.vtoast) fast.vtoast(m); };
+    if (!more) { say('End of the loaded pins'); return; }
+    if (moreBusy) { say('Loading more…'); return; }
     moreBusy = true;
+    say('Loading more…');
     const at = cur && cur.id, ids0 = listFor(depth)().length;
     Promise.resolve().then(more).catch(() => {}).then(() => {
       moreBusy = false;
-      if (go && dlg && dlg.open && cur && cur.id === at && listFor(depth)().length > ids0) step(1);
+      if (!go || !dlg || !dlg.open || !cur || cur.id !== at) return;
+      if (listFor(depth)().length > ids0) step(1); else say('End of the loaded pins');
     });
   }
   function onKey(e) {
@@ -220,8 +243,9 @@
       e.preventDefault();
       const id = el.getAttribute('data-lb-pin');
       const c = fast.ov.get();
-      const ids = relIds;
+      const st = relSt, ids = relIds;
       lists.set(c.depth, () => ids);
+      if (st) mores.set(c.depth, () => relMore(st)); else mores.delete(c.depth);
       fast.ov.push({ stack: c.stack.concat(id), i: ids.indexOf(id) });
       return;
     }
@@ -261,6 +285,7 @@
     ui.info.hidden = tab !== 'info';
     ui.relSec.hidden = tab !== 'rel';
     if (!sideOpen) setSide(true, false);
+    if (tab === 'rel') relNear();
   }
 
   // ---------- the stage ----------
@@ -479,10 +504,32 @@
   }
 
   // ---------- the "More like this" tab ----------
-  let relIds = [];
+  let relIds = [], relSt = null, relM = null;
+  function relCards(pins, base) {
+    const frag = document.createDocumentFragment();
+    pins.forEach((p, k) => {
+      const r = relM.rect(base + k);
+      const node = fast.card.make();
+      fast.card.fill(node, p, r);
+      node.style.transform = `translate3d(${r.x}px,${r.y}px,0)`;
+      node.querySelector('.media').setAttribute('data-lb-pin', p.id);
+      node._c.img.setAttribute('loading', 'lazy');
+      frag.append(node);
+    });
+    return frag;
+  }
+  // a later related page: more cards under the ones shown (only while that pin's panel is the one painted)
+  function addRel(st, fresh) {
+    if (st !== relSt || !relM || !fresh.length || !ui) return;
+    const base = st.pins.length - fresh.length;
+    relM.append(fresh);
+    ui.rgrid.append(relCards(fresh, base));
+    ui.rgrid.style.height = Math.ceil(relM.height()) + 'px';
+    ui.cRel.textContent = num(st.ids.length);
+  }
   function paintRelated() {
     const id = cur.id, my = token;
-    relIds = [];
+    relIds = []; relSt = null; relM = null;
     if (relGrid) { relGrid.destroy(); relGrid = null; }
     ui.rgrid.replaceChildren(h('div', { class: 'note' }, 'Loading…'));
     ui.rgrid.style.height = '';
@@ -491,26 +538,25 @@
       if (my !== token || !cur || cur.id !== id) return;
       if (!r.ok) { ui.rgrid.replaceChildren(h('div', { class: 'note', 'data-rel-err': '' }, "Related pins didn't load.")); return; }
       if (!r.pins.length) { ui.rgrid.replaceChildren(h('div', { class: 'note' }, 'Nothing related yet.')); ui.cRel.textContent = '0'; return; }
-      relIds = r.pins.map(p => p.id);
+      relSt = r; relIds = r.ids;
       ui.cRel.textContent = num(relIds.length);
       ui.rgrid.replaceChildren();
-      // a small static masonry in the panel (at most 60 cards; the pane scrolls, not the document, so no
-      // virtualization). Its width is the panel's, known without a layout read even while the tab is hidden.
-      const m = PIN.masonry({ gap: 10, minCol: 140, maxCols: 2, footer: fast.card.footer });
-      m.setWidth(Math.max(240, Math.min(360, innerWidth) - 28));
-      m.append(r.pins);
-      const frag = document.createDocumentFragment();
-      r.pins.forEach((p, i) => {
-        const node = fast.card.make();
-        fast.card.fill(node, p, m.rect(i));
-        node.style.transform = `translate3d(${m.rect(i).x}px,${m.rect(i).y}px,0)`;
-        node.querySelector('.media').setAttribute('data-lb-pin', p.id);
-        node._c.img.setAttribute('loading', 'lazy');
-        frag.append(node);
-      });
-      ui.rgrid.append(frag);
-      ui.rgrid.style.height = Math.ceil(m.height()) + 'px';
+      // a small static masonry in the panel (the pane scrolls, not the document, so no virtualization; pages
+      // are appended as the pane nears its end). Its width is the panel's, known without a layout read even
+      // while the tab is hidden.
+      relM = PIN.masonry({ gap: 10, minCol: 140, maxCols: 2, footer: fast.card.footer });
+      relM.setWidth(Math.max(240, Math.min(360, innerWidth) - 28));
+      relM.append(r.pins);
+      ui.rgrid.append(relCards(r.pins, 0));
+      ui.rgrid.style.height = Math.ceil(relM.height()) + 'px';
+      relNear();
     });
+  }
+  // the pane near its end asks for the next related page
+  function relNear() {
+    const p = ui && ui.relSec;
+    if (!p || p.hidden || !p.clientHeight || !relSt || relSt.ended || relSt.busy) return;
+    if (p.scrollTop + p.clientHeight > p.scrollHeight - 500) relMore(relSt).then(() => relNear());
   }
 
   // ---------- following the history ----------

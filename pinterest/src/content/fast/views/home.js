@@ -101,7 +101,9 @@
       fast.fail('home', 'first page: ' + r.kind + (r.status ? ' ' + r.status : ''), false);
       setStatus('err', "Your feed didn't load.", true);
     }
-    async function more() {
+    let pending = null;
+    function more() { if (loading && pending) return pending; pending = doMore(); return pending; }
+    async function doMore() {
       if (!first || loading || ended || !visible) return;
       loading = true;
       setStatus('loading', 'Loading more…');

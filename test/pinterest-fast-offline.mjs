@@ -141,6 +141,10 @@ async function route(rt) {
       if (options.aggregated_pin_id === 'AGG4') return rt.fulfill({ status: 500, contentType: 'application/json', body: '{}' });
       return rt.fulfill({ status: 200, contentType: 'application/json', body: env([{ text: 'comment on ' + options.aggregated_pin_id, user: { username: 'cmtr', full_name: 'Commenter' } }, { text: 'second one', user: { username: 'zed' } }]) });
     }
+    if (name === 'RelatedModulesResource/get' && options.pin_id === '1000005') {
+      const bm = (options.bookmarks || [])[0];
+      return rt.fulfill({ status: 200, contentType: 'application/json', body: env(Array.from({ length: 8 }, (_, i) => pin((bm ? 700 : 600) + i)), bm ? '-end-' : 'rb1') });
+    }
     if (name === 'RelatedModulesResource/get') {
       const base = (+options.pin_id || 0) - 1000000;
       return rt.fulfill({ status: 200, contentType: 'application/json', body: env([module, ...Array.from({ length: 8 }, (_, i) => pin(500 + base * 10 + i)), promoted(77)]) });
@@ -437,6 +441,23 @@ const FAST = { fastUi: true, fastUiTheme: 'black', videoMode: 'volume', videoVol
   r.moreEnd = await until(page, () => { const n = +location.pathname.replace(/\D/g, ''); return n >= 1000060 ? n : null; }, null, 4000);
   r.moreState = await page.evaluate(() => PIN.fast.router.home().state());
   checks['the viewer stepping past the last loaded pin loads the next page and goes on'] = r.moreEnd >= 1000060 && r.moreState.count >= 90;
+  // "More like this" pages too: the pane fills with the next related page, and stepping walks all of it, then says it is over
+  await page.keyboard.press('Escape');
+  await until(page, root => !root.querySelector('dialog.lb').open ? 1 : null);
+  await page.evaluate(() => scrollTo(0, 0));
+  await page.waitForTimeout(200);
+  await page.locator('pin-fast .card[data-id="1000005"] a.media').click();
+  await until(page, root => root.querySelector('dialog.lb')?.open && location.pathname === '/pin/1000005/' ? 1 : null);
+  await page.locator('pin-fast dialog.lb [data-lb-tab="rel"]').click();
+  r.relPaged = await until(page, root => { const n = root.querySelectorAll('dialog.lb .rgrid .card').length; return n >= 16 ? n : null; }, null, 4000);
+  checks['"More like this" loads its next page when the pane nears its end'] = r.relPaged === 16;
+  await page.locator('pin-fast dialog.lb .rgrid .card a.media').first().click();
+  await until(page, () => /^\/pin\/1000(6|7)\d\d$|^\/pin\/100060\d\/$/.test(location.pathname) ? 1 : null, null, 2000);
+  for (let i = 0; i < 15; i++) { await page.keyboard.press('ArrowRight'); await page.waitForTimeout(60); }
+  r.relEnd = await page.evaluate(() => location.pathname);
+  await page.keyboard.press('ArrowRight');
+  r.relToast = await until(page, root => { const t = root.querySelector('.vtoast'); return t && /End of the loaded pins/.test(t.textContent) ? t.textContent : null; }, null, 2000);
+  checks['stepping past the last pin of a finished list says so (and walks every related page first)'] = /^\/pin\/100070\d\/$/.test(r.relEnd) && !!r.relToast;
   await ctx.close();
 }
 
