@@ -302,7 +302,6 @@
     let lastSens = !!(XBB.settings && XBB.settings.fastUiShowSensitive);
     const offSettings = XBB.onSettings(() => {
       applyTheme();
-      fast.render.scanAuto && fast.render.scanAuto(root);
       const nowSens = !!(XBB.settings && XBB.settings.fastUiShowSensitive);
       if (nowSens !== lastSens) {
         lastSens = nowSens;

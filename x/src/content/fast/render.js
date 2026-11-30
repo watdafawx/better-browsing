@@ -331,36 +331,22 @@
   const expanded = new Set();
   const trCache = new Map();        // id -> { text, srcLang, provider, open }
   const trBusy = new Set();
-  const trFailed = new Set();       // ids that failed auto-translate this session (manual click still retries)
-  const trQueue = [];               // [{ id, root }] for rate-limited background auto-translate
-  let trInFlight = 0, trRateUntil = 0;
-  const TR_AUTO_MAX = 2, TR_CACHE_MAX = 500;
+  const showAlt = new Set();        // ids whose X-supplied other version of the text is shown (original <-> translation)
+  const trxOpen = new Set();        // ids whose "auto-translate this language" row is open
+  const trxState = {};              // lang -> true|false, what we last saved to X (X's own read op is not used)
+  try { Object.assign(trxState, JSON.parse(localStorage.getItem('xbb-x-autotr') || '{}')); } catch {}
+  let trRateUntil = 0;
+  const TR_CACHE_MAX = 500;
   const UI_LANG = String((typeof navigator !== 'undefined' && navigator.language) || 'en').toLowerCase().split('-')[0];
   const NON_LANG = new Set(['', 'und', 'zxx', 'qme', 'qht', 'qam', 'qst', 'art']);
   const TR_ENT = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&apos;': "'", '&#39;': "'" };
   const unescTr = s => String(s || '').replace(/&(?:amp|lt|gt|quot|apos|#39);/g, m => TR_ENT[m]);
-  function autoLangs() {
-    const raw = String((XBB.settings && XBB.settings.fastUiAutoTranslate) || '').trim().toLowerCase();
-    if (!raw) return null;
-    const parts = raw.split(/[\s,;]+/).filter(Boolean);
-    if (!parts.length) return null;
-    if (parts.includes('*') || parts.includes('all')) return 'all';
-    return new Set(parts.map(p => p.split('-')[0]));
-  }
   function canTranslate(t) {
     if (!t || !t.id || !t.text) return false;
     const l = String(t.lang || '').toLowerCase().split('-')[0];
     if (l && l === UI_LANG) return false;
     if (t.translatable) return true;
     return !!(l && !NON_LANG.has(l));
-  }
-  function shouldAutoTr(t) {
-    if (!canTranslate(t) || trCache.has(t.id) || trBusy.has(t.id) || trFailed.has(t.id) || Date.now() < trRateUntil) return false;
-    const want = autoLangs();
-    if (!want) return false;
-    if (want === 'all') return true;
-    const l = String(t.lang || '').toLowerCase().split('-')[0];
-    return !!(l && want.has(l));
   }
   function parseTr(d) {
     if (!d || typeof d !== 'object') return null;
@@ -377,23 +363,51 @@
       provider: String(o.translationSource || o.provider || '')
     };
   }
+  const langCode = l => { const c = String(l || '').toLowerCase().split('-')[0]; return NON_LANG.has(c) ? '' : c; };
+  const langName = c => { try { return new Intl.DisplayNames([UI_LANG], { type: 'language' }).of(c) || c.toUpperCase(); } catch { return c.toUpperCase(); } };
+  function trxRow(t) {
+    const c = langCode(t.lang);
+    if (!c) return null;
+    const st = trxState[c];
+    return h('div', { class: 'trx' },
+      h('span', { class: 'tr-meta' }, 'X (Grok) auto-translate ' + langName(c) + (st === true ? ': on' : st === false ? ': off' : '') + ' ·'),
+      h('button', { class: 'tr-btn', type: 'button', 'data-act': 'trx-set', 'data-id': t.id, 'data-on': '1', 'data-lang': c, disabled: st === true || null }, 'Turn on'),
+      h('span', { class: 'tr-meta' }, '·'),
+      h('button', { class: 'tr-btn', type: 'button', 'data-act': 'trx-set', 'data-id': t.id, 'data-on': '0', 'data-lang': c, disabled: st === false || null }, 'Turn off'),
+      h('span', { class: 'tr-meta' }, '· takes effect for newly loaded posts'));
+  }
+  const gear = t => h('button', { class: 'tr-btn tr-gear', type: 'button', 'data-act': 'trx-open', 'data-id': t.id, title: 'Automatic translation settings', 'aria-label': 'Automatic translation settings' }, '⚙');
   function trWrap(t) {
-    if (!canTranslate(t)) return null;
+    if (!t) return null;
     const c = trCache.get(t.id), loading = trBusy.has(t.id);
-    if (c && c.open) {
-      const meta = 'Translated' + (c.srcLang ? ' from ' + c.srcLang : '') + (c.provider ? ' by ' + c.provider : '');
-      const l = String(t.lang || '').toLowerCase().split('-')[0];
-      const want = autoLangs();
-      const alreadyAuto = want === 'all' || (want && l && want.has(l));
-      const canPin = !!(l && !NON_LANG.has(l) && !alreadyAuto);
-      return h('div', { class: 'tr-wrap', 'data-tr-id': t.id },
-        h('span', { class: 'tr-meta' }, meta, ' ·'),
-        h('button', { class: 'tr-btn', type: 'button', 'data-act': 'translate', 'data-id': t.id }, 'Show original'),
-        canPin ? h('span', { class: 'tr-meta' }, '·') : null,
-        canPin ? h('button', { class: 'tr-btn', type: 'button', 'data-act': 'tr-auto', 'data-id': t.id, 'data-lang': l, 'data-name': c.srcLang || l.toUpperCase() }, 'Always translate ' + (c.srcLang || l.toUpperCase())) : null);
-    }
-    return h('div', { class: 'tr-wrap', 'data-tr-id': t.id },
-      h('button', { class: 'tr-btn', type: 'button', 'data-act': 'translate', 'data-id': t.id, disabled: loading || null }, loading ? 'Translating…' : 'Translate post'));
+    const kids = [];
+    if (t.altText) {
+      // X already translated (or can translate) this post: both versions came with it
+      const shown = showAlt.has(t.id);
+      const original = t.altIsOriginal ? shown : !shown;      // are we showing the original right now?
+      kids.push(h('span', { class: 'tr-meta' }, original ? 'Original ·' : 'Translated by X ·'),
+        h('button', { class: 'tr-btn', type: 'button', 'data-act': 'alt', 'data-id': t.id }, original ? 'Show translation' : 'Show original'),
+        h('span', { class: 'tr-meta' }, '·'), gear(t));
+    } else if (canTranslate(t)) {
+      if (c && c.open) {
+        const meta = 'Translated' + (c.srcLang ? ' from ' + c.srcLang : '') + (c.provider ? ' by ' + c.provider : '');
+        kids.push(h('span', { class: 'tr-meta' }, meta, ' ·'),
+          h('button', { class: 'tr-btn', type: 'button', 'data-act': 'translate', 'data-id': t.id }, 'Show original'),
+          h('span', { class: 'tr-meta' }, '·'), gear(t));
+      } else {
+        kids.push(h('button', { class: 'tr-btn', type: 'button', 'data-act': 'translate', 'data-id': t.id, disabled: loading || null }, loading ? 'Translating…' : 'Translate post'),
+          h('span', { class: 'tr-meta' }, '·'), gear(t));
+      }
+    } else return null;
+    const row = trxOpen.has(t.id) ? trxRow(t) : null;
+    return h('div', { class: 'tr-wrap', 'data-tr-id': t.id }, kids, row);
+  }
+  // the text node content of a card: our translation, X's other version, or the post as X sent it
+  function bodyFrag(t) {
+    const c = trCache.get(t.id);
+    if (c && c.open) return rich(t, { text: c.text, tagMap: trTags(t, c.text) });
+    if (t.altText && showAlt.has(t.id)) return rich(t, { text: t.altText, tagMap: trTags(t, t.altText) });
+    return rich(t);
   }
   // hashtags of a translation, each tied to the ORIGINAL tag so a click searches the same thing
   function trTags(t, tr) {
@@ -410,21 +424,21 @@
   function paintTr(id, root) {
     const t = store.tweet(id);
     if (!t || !root) return;
-    const c = trCache.get(id), show = !!(c && c.open);
+    const c = trCache.get(id), show = !!((c && c.open) || (t.altText && showAlt.has(id)));
     for (const art of root.querySelectorAll(`article.tweet[data-id="${id}"]`)) {
       const txt = art.querySelector(':scope > .body > .text');
       if (txt) {
-        if (show) { txt.replaceChildren(rich(t, { text: c.text, tagMap: trTags(t, c.text) })); txt.removeAttribute('lang'); }
-        else { txt.replaceChildren(rich(t)); if (t.lang) txt.setAttribute('lang', t.lang); else txt.removeAttribute('lang'); }
+        txt.replaceChildren(bodyFrag(t));
+        if (show) txt.removeAttribute('lang'); else if (t.lang) txt.setAttribute('lang', t.lang); else txt.removeAttribute('lang');
       }
       const old = art.querySelector(`:scope > .body > .tr-wrap[data-tr-id="${id}"]`);
       if (old) { const next = trWrap(t); if (next) old.replaceWith(next); }
     }
   }
-  async function translate(id, root, auto) {
+  async function translate(id, root) {
     if (!id || trBusy.has(id)) return;
     const existing = trCache.get(id);
-    if (existing) { if (!auto) { existing.open = !existing.open; paintTr(id, root); } return; }
+    if (existing) { existing.open = !existing.open; paintTr(id, root); return; }
     trBusy.add(id);
     paintTr(id, root);
     let r = null, parsed = null;
@@ -446,36 +460,11 @@
     if (parsed) {
       if (trCache.size >= TR_CACHE_MAX) trCache.delete(trCache.keys().next().value);
       trCache.set(id, Object.assign({ open: true }, parsed));
-      trFailed.delete(id);
       paintTr(id, root);
     } else {
       if (r && r.kind === 'rate-limit') trRateUntil = Date.now() + 60000;
-      if (auto) trFailed.add(id);
       paintTr(id, root);
-      if (!auto) fast.toast('Could not translate this post' + (r && r.kind === 'rate-limit' ? ' (rate limited)' : ''));
-    }
-  }
-  function pumpAutoTr() {
-    while (trInFlight < TR_AUTO_MAX && trQueue.length) {
-      if (Date.now() < trRateUntil) { trQueue.length = 0; return; }
-      const job = trQueue.shift();
-      const t = store.tweet(job.id);
-      if (!t || !shouldAutoTr(t)) continue;
-      if (!job.root || !job.root.querySelector(`.tr-wrap[data-tr-id="${job.id}"]`)) continue;
-      trInFlight++;
-      translate(job.id, job.root, true).finally(() => { trInFlight--; pumpAutoTr(); });
-    }
-  }
-  function queueAutoTr(id, root) {
-    if (!id || !root || trQueue.some(q => q.id === id)) return;
-    trQueue.push({ id, root });
-    pumpAutoTr();
-  }
-  function scanAuto(root) {
-    if (!root || !autoLangs()) return;
-    for (const a of root.querySelectorAll('article.tweet[data-id]')) {
-      const t = store.tweet(a.dataset.id);
-      if (t && shouldAutoTr(t)) queueAutoTr(t.id, root);
+      fast.toast('Could not translate this post' + (r && r.kind === 'rate-limit' ? ' (rate limited)' : ''));
     }
   }
   function fallback(id, why) {
@@ -497,8 +486,8 @@
           head(t),
           t.replyTo && t.replyTo.screenName && !row.threadPrev ? h('div', { class: 'reply-to' }, 'Replying to ', h('a', { href: '/' + t.replyTo.screenName }, '@' + t.replyTo.screenName)) : null,
           t.text ? (() => {
-            const tr = trCache.get(t.id), showTr = !!(tr && tr.open);
-            return h('div', { class: 'text' + (long ? ' clamp' : ''), lang: showTr ? null : (t.lang || null), dir: 'auto' }, showTr ? rich(t, { text: tr.text, tagMap: trTags(t, tr.text) }) : rich(t));
+            const tr = trCache.get(t.id), showTr = !!((tr && tr.open) || (t.altText && showAlt.has(t.id)));
+            return h('div', { class: 'text' + (long ? ' clamp' : ''), lang: showTr ? null : (t.lang || null), dir: 'auto' }, bodyFrag(t));
           })() : null,
           long ? h('button', { class: 'show-more', type: 'button', 'data-act': 'more', 'data-id': t.id }, 'Show more') : null,
           trWrap(t),
@@ -520,12 +509,9 @@
   }
 
   function attach(node) {
-    const root = node.getRootNode ? node.getRootNode() : null;
     for (const a of node.querySelectorAll('article.tweet[data-id]')) {
       const id = a.dataset.id, bar = a.querySelector(':scope > .body > .actions');
       if (id && bar && !a._unsub) a._unsub = store.sub(id, t => syncActions(bar, t));
-      const t = id && store.tweet(id);
-      if (t && root && shouldAutoTr(t)) queueAutoTr(id, root);
     }
     for (const v of node.querySelectorAll('video')) {
       if (v.hasAttribute('data-xbb-gif')) { const p = v.play(); if (p && p.catch) p.catch(() => {}); }
@@ -668,19 +654,31 @@
         }
       }
       else if (k === 'translate') translate(id, (ctx && ctx.root) || (art && art.getRootNode()));
-      else if (k === 'tr-auto') {
-        const lang = btn.dataset.lang, name = btn.dataset.name || lang;
+      else if (k === 'alt') {
+        const root = (ctx && ctx.root) || (art && art.getRootNode());
+        if (showAlt.has(id)) showAlt.delete(id); else showAlt.add(id);
+        paintTr(id, root);
+      }
+      else if (k === 'trx-open') {
+        const root = (ctx && ctx.root) || (art && art.getRootNode());
+        if (trxOpen.has(id)) trxOpen.delete(id); else trxOpen.add(id);
+        paintTr(id, root);
+      }
+      else if (k === 'trx-set') {
+        const lang = btn.dataset.lang, on = btn.dataset.on === '1';
         const root = (ctx && ctx.root) || (art && art.getRootNode());
         if (lang) {
-          const cur = String((XBB.settings && XBB.settings.fastUiAutoTranslate) || '').trim().toLowerCase().split(/[\s,;]+/).filter(Boolean);
-          const set = new Set(cur.filter(x => x !== 'all' && x !== '*'));
-          set.add(lang);
-          const next = [...set].join(', ');
-          if (XBB.settings) XBB.settings.fastUiAutoTranslate = next;
-          XBB.saveSetting && XBB.saveSetting('fastUiAutoTranslate', next);
-          fast.toast('Auto-translating ' + name + ' posts');
-          paintTr(id, root);
-          scanAuto(root);
+          btn.disabled = true;
+          XBB.gql.call('autoTranslateSettingsButtonSaveMutation', { enable: on, language: lang }).then(r => {
+            if (r && r.ok) {
+              trxState[lang] = on;
+              try { localStorage.setItem('xbb-x-autotr', JSON.stringify(trxState)); } catch {}
+              fast.toast((on ? 'X will auto-translate ' : 'X stopped auto-translating ') + langName(lang) + ' (newly loaded posts)');
+            } else {
+              fast.toast('Could not change it' + (r && r.kind === 'missing-op' ? ': open X\'s Automatic Translation dialog once on X to teach Fast UI' : ''));
+            }
+            paintTr(id, root);
+          });
         }
       }
       else if (k === 'like') toggle('like', id);
@@ -726,5 +724,5 @@
   }
 
   fast.render = { videoOf, tweet, userCard, attach, release, estimate, click, icon, fmt, rel, full, rich, toggle, likeRetweet, copyLink, expanded, revealed, path,
-    act, syncActions, avatar, badge, safe, photoSrc, mp4, ratio, scanAuto };
+    act, syncActions, avatar, badge, safe, photoSrc, mp4, ratio };
 })();

@@ -137,6 +137,8 @@
     return added;
   }
   loadCache();
+  // seen on x.com 2026-11-30; a live or webpack queryId always wins, a stale one just trips the breaker
+  if (!ops.autoTranslateSettingsButtonSaveMutation) learn('autoTranslateSettingsButtonSaveMutation', { queryId: 'hffWjLb0BWezxaM2VqdQJg', operationType: 'mutation' }, 'cache');
   try {
     addEventListener('pageshow', e => { if (e && e.persisted && loadCache()) emit('xbb-api-cache', { t: Date.now() }); });
     addEventListener('storage', e => { if (e && e.key === LS_KEY && loadCache()) emit('xbb-api-cache', { t: Date.now() }); });

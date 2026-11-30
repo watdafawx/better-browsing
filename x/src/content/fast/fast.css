@@ -144,6 +144,8 @@ main { min-width: 0; border-inline: 1px solid var(--line); min-height: calc(100v
 .tweet .tr-meta { font-size: 12px; color: var(--muted); }
 .tweet .tr-btn { color: var(--accent); font-size: 12.5px; line-height: 18px; }
 .tweet .tr-btn:hover { text-decoration: underline; }
+.tweet .tr-gear { font-size: 13px; padding: 0 2px; }
+.tweet .trx { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
 .tweet .tr-btn:disabled { opacity: .6; cursor: default; text-decoration: none; }
 
 /* ---------- profile hovercard ---------- */
