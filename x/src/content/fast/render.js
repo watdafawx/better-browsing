@@ -354,6 +354,7 @@
   const expanded = new Set();
   const trCache = new Map();        // id -> { text, srcLang, provider, open }
   const trBusy = new Set();
+  const undoKind = new Map();       // id -> 'mute' | 'block' (what Undo reverses)
   const dismissMsg = new Map();     // id -> what the collapsed note says
   const dismissed = new Set();      // posts marked Not interested this session (collapsed to a note)
   const showAlt = new Set();        // ids whose X-supplied other version of the text is shown (original <-> translation)
@@ -499,7 +500,7 @@
   }
   function tweet(t, row = {}) {
     if (!t) return fallback(row.id, 'This post could not be shown here.');
-    if (dismissed.has(t.id)) return h('article', { class: 'tweet tomb', 'data-id': t.id }, h('div', { class: 'body' }, h('span', null, dismissMsg.get(t.id) || 'Thanks. X will use this to make your timeline better.')));
+    if (dismissed.has(t.id)) return h('article', { class: 'tweet tomb', 'data-id': t.id }, h('div', { class: 'body' }, h('span', null, dismissMsg.get(t.id) || 'Thanks. X will use this to make your timeline better.'), undoKind.has(t.id) ? h('button', { class: 'tr-btn', type: 'button', 'data-act': 'undo', 'data-id': t.id }, 'Undo') : null));
     if (t.unavailable || t.type !== 'tweet') return fallback(t.id, t.reason);
     try {
       const long = t.isLongform && !expanded.has(t.id) && !row.focal;
@@ -643,22 +644,37 @@
 
   // The "..." menu of a post: Not interested, Unfollow, Mute, Block (the same calls X's own menu makes)
   let pmenu = null, pctx = null;
+  const USER_CALLS = {
+    follow: ['/i/api/1.1/friendships/create.json', u => ({ include_profile_interstitial_type: '1', skip_status: 'true', user_id: u.id }), 'Followed ', "Couldn't follow "],
+    unfollow: ['/i/api/1.1/friendships/destroy.json', u => ({ include_profile_interstitial_type: '1', skip_status: 'true', user_id: u.id }), 'Unfollowed ', "Couldn't unfollow "],
+    mute: ['/i/api/1.1/mutes/users/create.json', u => ({ user_id: u.id }), 'Muted ', "Couldn't mute "],
+    unmute: ['/i/api/1.1/mutes/users/destroy.json', u => ({ user_id: u.id }), 'Unmuted ', "Couldn't unmute "],
+    block: ['/i/api/1.1/blocks/create.json', u => ({ user_id: u.id, skip_status: '1' }), 'Blocked ', "Couldn't block "],
+    unblock: ['/i/api/1.1/blocks/destroy.json', u => ({ user_id: u.id, skip_status: '1' }), 'Unblocked ', "Couldn't unblock "]
+  };
   async function userAction(kind, t, ctx) {
     const u = t.author || {}, id = t.id, who = '@' + (u.screenName || '');
-    if (!u.id) return;
-    const spec = {
-      unfollow: ['/i/api/1.1/friendships/destroy.json', { include_profile_interstitial_type: '1', skip_status: 'true', user_id: u.id }, 'Unfollowed ' + who, "Couldn't unfollow " + who],
-      mute: ['/i/api/1.1/mutes/users/create.json', { user_id: u.id }, 'Muted ' + who, "Couldn't mute " + who],
-      block: ['/i/api/1.1/blocks/create.json', { user_id: u.id, skip_status: '1' }, 'Blocked ' + who, "Couldn't block " + who]
-    }[kind];
-    const r = await XBB.gql.rest(spec[0], { method: 'POST', form: true, body: spec[1] });
-    if (!(r && r.ok)) { fast.toast(spec[3] + (r && r.status ? ' (' + r.status + ')' : '')); return; }
-    fast.toast(spec[2]);
-    if (kind === 'unfollow') { u.followingState = 'none'; return; }
-    dismissMsg.set(id, spec[2] + '. Their posts will stop showing up as you refresh.');
-    dismissed.add(id);
-    if (ctx && ctx.refresh) ctx.refresh(id);
-    else if (ctx && ctx.root) for (const a of ctx.root.querySelectorAll('article.tweet[data-id="' + id + '"]')) a.replaceWith(tweet(t, {}));
+    const spec = USER_CALLS[kind];
+    if (!u.id || !spec) return false;
+    const r = await XBB.gql.rest(spec[0], { method: 'POST', form: true, body: spec[1](u) });
+    if (!(r && r.ok)) { fast.toast(spec[3] + who + (r && r.status ? ' (' + r.status + ')' : '')); return false; }
+    fast.toast(spec[2] + who);
+    if (kind === 'follow') u.followingState = u.protected ? 'requested' : 'following';
+    else if (kind === 'unfollow') u.followingState = 'none';
+    const repaint = () => {
+      if (ctx && ctx.refresh) ctx.refresh(id);
+      else if (ctx && ctx.root) for (const a of ctx.root.querySelectorAll('article.tweet[data-id="' + id + '"]')) a.replaceWith(tweet(t, {}));
+    };
+    if (kind === 'mute' || kind === 'block') {
+      dismissMsg.set(id, spec[2] + who + '. Their posts stop showing up as you refresh.');
+      undoKind.set(id, kind);
+      dismissed.add(id);
+      repaint();
+    } else if (kind === 'unmute' || kind === 'unblock') {
+      dismissed.delete(id); undoKind.delete(id); dismissMsg.delete(id);
+      repaint();
+    }
+    return true;
   }
   function postMenu(btn, id, ctx) {
     const t = store.tweet(id);
@@ -688,6 +704,7 @@
     const item = (k, ic, label, danger) => h('button', { type: 'button', 'data-pm': k, class: danger ? 'danger' : null }, icon(ic), h('span', null, label));
     pmenu.replaceChildren(...[
       t.notInterestedUrl ? item('ni', 'ni', 'Not interested in this post') : null,
+      !mine && u.id && u.followingState === 'none' ? item('follow', 'user', 'Follow ' + who) : null,
       !mine && u.id && u.followingState === 'following' ? item('unfollow', 'unfollow', 'Unfollow ' + who) : null,
       !mine && u.id ? item('mute', 'mute', 'Mute ' + who) : null,
       !mine && u.id ? item('block', 'block', 'Block ' + who, true) : null
@@ -773,6 +790,10 @@
       else if (k === 'lrt') likeRetweet(id);
       else if (k === 'dl') download(btn, id);
       else if (k === 'menu') postMenu(btn, id, ctx);
+      else if (k === 'undo') {
+        const t = store.tweet(id), kind = undoKind.get(id);
+        if (t && kind) { btn.disabled = true; userAction('un' + kind, t, Object.assign({}, ctx || {}, { root: (ctx && ctx.root) || btn.getRootNode() })); }
+      }
       else if (k === 'copy') copyLink(btn, id, false);
       else if (k === 'share') copyLink(btn, id, true);
       else if (k === 'reply') {
