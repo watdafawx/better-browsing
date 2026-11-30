@@ -125,7 +125,7 @@
   // X's index ranges count different units in different responses; the literal token is what is certain.
   function rich(t, opts = {}) {
     const frag = document.createDocumentFragment();
-    let text = String(t.text || '');
+    let text = String(opts.text != null ? opts.text : (t.text || ''));
     const ents = t.entities || {};
     // media links, and the link to the quoted tweet, are shown as the media / quote card instead
     const drop = new Set((t.media || []).map(m => m.tcoUrl).filter(Boolean));
@@ -135,7 +135,16 @@
     const toks = [];
     for (const u of ents.urls || []) if (u.url && !drop.has(u.url)) toks.push({ s: u.url, kind: 'url', u });
     for (const m of ents.mentions || []) if (m.screenName) toks.push({ s: '@' + m.screenName, kind: 'mention', m, ci: true });
-    for (const g of ents.hashtags || []) if (g.text) toks.push({ s: '#' + g.text, kind: 'tag', g, ci: true });
+    if (opts.tagMap) { for (const k of opts.tagMap) toks.push({ s: k.s, kind: 'tag', g: k.g, ci: true }); }
+    else for (const g of ents.hashtags || []) if (g.text) toks.push({ s: '#' + g.text, kind: 'tag', g, ci: true });
+    // bare links X gave no entity for (long posts, translations): http(s)://… and x.com/… text
+    const known = new Set(toks.filter(k => k.kind === 'url').map(k => k.s));
+    for (const m of text.matchAll(/(?:https?:\/\/|(?<![\w@.\/])(?:www\.)?(?:x|twitter)\.com\/)[^\s<>"']+/gi)) {
+      const raw = m[0].replace(/[.,;:!?)\]}'"…]+$/, '');
+      if (!raw || known.has(raw)) continue;
+      known.add(raw);
+      toks.push({ s: raw, kind: 'url', u: { url: raw, expandedUrl: /^https?:/i.test(raw) ? raw : 'https://' + raw, displayUrl: raw.replace(/^https?:\/\/(www\.)?/i, '') } });
+    }
     const low = text.toLowerCase();
     const word = c => /[\w]/.test(c || '');
     let i = 0;
@@ -386,6 +395,18 @@
     return h('div', { class: 'tr-wrap', 'data-tr-id': t.id },
       h('button', { class: 'tr-btn', type: 'button', 'data-act': 'translate', 'data-id': t.id, disabled: loading || null }, loading ? 'Translating…' : 'Translate post'));
   }
+  // hashtags of a translation, each tied to the ORIGINAL tag so a click searches the same thing
+  function trTags(t, tr) {
+    const orig = [], seen = new Set();
+    for (const g of (t.entities && t.entities.hashtags) || []) { const k = g.text && g.text.toLowerCase(); if (k && !seen.has(k)) { seen.add(k); orig.push(g.text); } }
+    const found = [], fs = new Set();
+    for (const m of String(tr).matchAll(/#([\p{L}\p{N}_]+)/gu)) { const k = m[1].toLowerCase(); if (!fs.has(k)) { fs.add(k); found.push(m[1]); } }
+    const out = [], left = [];
+    for (const f of found) { const o = orig.find(x => x.toLowerCase() === f.toLowerCase()); if (o) out.push({ s: '#' + f, g: { text: o } }); else left.push(f); }
+    const rest = orig.filter(o => !found.some(f => f.toLowerCase() === o.toLowerCase()));
+    if (left.length && left.length === rest.length) left.forEach((f, i) => out.push({ s: '#' + f, g: { text: rest[i] } }));
+    return out;
+  }
   function paintTr(id, root) {
     const t = store.tweet(id);
     if (!t || !root) return;
@@ -393,7 +414,7 @@
     for (const art of root.querySelectorAll(`article.tweet[data-id="${id}"]`)) {
       const txt = art.querySelector(':scope > .body > .text');
       if (txt) {
-        if (show) { txt.textContent = c.text; txt.removeAttribute('lang'); }
+        if (show) { txt.replaceChildren(rich(t, { text: c.text, tagMap: trTags(t, c.text) })); txt.removeAttribute('lang'); }
         else { txt.replaceChildren(rich(t)); if (t.lang) txt.setAttribute('lang', t.lang); else txt.removeAttribute('lang'); }
       }
       const old = art.querySelector(`:scope > .body > .tr-wrap[data-tr-id="${id}"]`);
@@ -477,7 +498,7 @@
           t.replyTo && t.replyTo.screenName && !row.threadPrev ? h('div', { class: 'reply-to' }, 'Replying to ', h('a', { href: '/' + t.replyTo.screenName }, '@' + t.replyTo.screenName)) : null,
           t.text ? (() => {
             const tr = trCache.get(t.id), showTr = !!(tr && tr.open);
-            return h('div', { class: 'text' + (long ? ' clamp' : ''), lang: showTr ? null : (t.lang || null), dir: 'auto' }, showTr ? tr.text : rich(t));
+            return h('div', { class: 'text' + (long ? ' clamp' : ''), lang: showTr ? null : (t.lang || null), dir: 'auto' }, showTr ? rich(t, { text: tr.text, tagMap: trTags(t, tr.text) }) : rich(t));
           })() : null,
           long ? h('button', { class: 'show-more', type: 'button', 'data-act': 'more', 'data-id': t.id }, 'Show more') : null,
           trWrap(t),
