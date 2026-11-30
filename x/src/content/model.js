@@ -16,6 +16,7 @@
   const str = v => typeof v === 'string' ? v : (typeof v === 'number' && isFinite(v) ? String(v) : '');
   const num = v => { const n = typeof v === 'string' && v.trim() !== '' ? Number(v) : v; return typeof n === 'number' && isFinite(n) ? n : 0; };
   const has = v => v !== undefined && v !== null && v !== '';
+  const seenTr = new Set();
   const get = (o, ...path) => { let c = o; for (const k of path) { if (!isObj(c)) return undefined; c = c[k]; } return c; };
   const idx = v => isArr(v) && v.length >= 2 ? [num(v[0]), num(v[1])] : null;
   const MAX_DEPTH = 3;
@@ -224,6 +225,19 @@
     }
 
     const author = authorOf(get(t, 'core', 'user_results'));
+    // Diagnostic: X's own auto-translate can hand us a translated post; log where it keeps the translation (once per key path)
+    try {
+      const walk = (o, path, d) => {
+        if (!isObj(o) || d > 4) return;
+        for (const k of Object.keys(o)) {
+          if (k === 'core' || k === 'quoted_status_result' || k === 'retweeted_status_result') continue;
+          const v = o[k], p2 = path ? path + '.' + k : k;
+          if (/transl/i.test(k) && v != null && v !== false && !seenTr.has(p2)) { seenTr.add(p2); try { console.info('[XBB fast] translation field', p2, JSON.stringify(v).slice(0, 300)); } catch {} }
+          if (isObj(v)) walk(v, p2, d + 1);
+        }
+      };
+      walk(t, '', 0);
+    } catch {}
     const note = get(t, 'note_tweet', 'note_tweet_results', 'result');
     const isLong = isObj(note) && typeof note.text === 'string' && note.text.length > 0;
     let text, ents;
