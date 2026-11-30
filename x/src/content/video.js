@@ -74,12 +74,28 @@
   // ---------- picking ----------
   // How much of the video is on screen (0..1), measured now: the observer only reports at a few thresholds,
   // and in Firefox it lags a scroll, which made the pick jump around near the edges.
+  // Fast UI's sticky header (top bar + tabs + "Show N posts") covers the top of the feed: a video under it is
+  // not in view. Bottom edge of that header, read at most every 60 ms.
+  let insetAt = 0, inset = 0;
+  const topInset = () => {
+    const now = performance.now();
+    if (now - insetAt < 60) return inset;
+    insetAt = now; inset = 0;
+    const host = document.querySelector('xbb-fast');
+    const hd = host && host.shadowRoot && host.shadowRoot.querySelector('.col-head');
+    if (hd && root.getAttribute('data-xbb-fast') && root.getAttribute('data-xbb-fast') !== 'native') {
+      const b = hd.getBoundingClientRect();
+      if (b.height) inset = Math.max(0, Math.min(b.bottom, innerHeight * 0.5));
+    }
+    return inset;
+  };
   const sc = v => {
     const r = v.getBoundingClientRect();
     if (!r.height || !r.width) return 0;
+    const top = v.getRootNode() !== document ? topInset() : 0;   // only our own (Fast UI) videos sit under it
     const w = Math.min(r.right, innerWidth) - Math.max(r.left, 0);
-    const h = Math.min(r.bottom, innerHeight) - Math.max(r.top, 0);
-    return w <= 0 || h <= 0 ? 0 : h / Math.min(r.height, innerHeight);
+    const h = Math.min(r.bottom, innerHeight) - Math.max(r.top, top);
+    return w <= 0 || h <= 0 ? 0 : h / Math.min(r.height, innerHeight - top);
   };
   const quiet = v => { v._xbbQuiet = performance.now(); pageEl(v).pause(); };   // a pause that is ours, not yours
   const isPip = v => document.pictureInPictureElement === v;
