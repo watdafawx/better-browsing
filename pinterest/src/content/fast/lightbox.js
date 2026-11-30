@@ -31,6 +31,7 @@
   const related = new Map();          // id -> Promise<{ ok, pins }>
   const comments = new Map();         // aggregated id -> Promise<{ ok, list }>
   const lists = new Map();            // depth -> () => ids   (0: the grid; n: related of the pin at depth n-1)
+  const mores = new Map();            // depth -> () => Promise: asks the feed behind the list for its next page
   const SV = {
     back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>',
     next: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>',
@@ -174,9 +175,22 @@
     }
     const n = neighbours();
     const id = dir > 0 ? n.next : n.prev;
-    if (!id) return;
+    if (!id) { if (dir > 0 && n.i >= 0) loadMore(true); return; }
     const c = fast.ov.get();
     fast.ov.replace({ stack: c.stack.slice(0, -1).concat(id), i: n.i + dir });
+    if (dir > 0 && n.ids.length - (n.i + 1) <= 3) loadMore(false);
+  }
+  // the grid's next page, for the viewer stepping past its last pin (go = step on once the page is in)
+  let moreBusy = false;
+  function loadMore(go) {
+    const depth = fast.ov.get().depth - 1, more = mores.get(depth);
+    if (!more || moreBusy) return;
+    moreBusy = true;
+    const at = cur && cur.id, ids0 = listFor(depth)().length;
+    Promise.resolve().then(more).catch(() => {}).then(() => {
+      moreBusy = false;
+      if (go && dlg && dlg.open && cur && cur.id === at && listFor(depth)().length > ids0) step(1);
+    });
   }
   function onKey(e) {
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); fast.ov.closeAll(); return; }
@@ -567,8 +581,9 @@
   fast.onChange(s => { if (!s.owned && dlg && dlg.open) closeDlg(); });
 
   fast.viewer = {
-    open(id, { list } = {}) {
+    open(id, { list, more } = {}) {
       if (list) lists.set(0, list);
+      if (more) mores.set(0, more); else mores.delete(0);
       const ids = list ? list() : [];
       return fast.ov.push({ stack: [String(id)], i: ids.indexOf(String(id)) });
     },

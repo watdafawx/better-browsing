@@ -423,6 +423,23 @@ const FAST = { fastUi: true, fastUiTheme: 'black', videoMode: 'volume', videoVol
   await ctx.close();
 }
 
+// ---------- 2b. the viewer asks the feed for more past its last pin ----------
+{
+  mode = 'normal'; reset();
+  const ctx = await newCtx(FAST);
+  const page = await ctx.newPage(); watch(page, 'more');
+  await page.goto('https://www.pinterest.com/');
+  await until(page, root => root && root.querySelectorAll('.card').length > 10);
+  await page.waitForTimeout(400);
+  await shadow(page, root => root.querySelector('.card[data-id="1000003"] a.media').click());
+  await until(page, root => root.querySelector('dialog.lb')?.open && location.pathname === '/pin/1000003/' ? 1 : null);
+  for (let i = 0; i < 75; i++) { await page.keyboard.press('ArrowRight'); await page.waitForTimeout(40); }
+  r.moreEnd = await until(page, () => { const n = +location.pathname.replace(/\D/g, ''); return n >= 1000060 ? n : null; }, null, 4000);
+  r.moreState = await page.evaluate(() => PIN.fast.router.home().state());
+  checks['the viewer stepping past the last loaded pin loads the next page and goes on'] = r.moreEnd >= 1000060 && r.moreState.count >= 90;
+  await ctx.close();
+}
+
 // ---------- 3. 500 pins: the DOM cap, resize with the anchor ----------
 {
   mode = 'big'; reset();

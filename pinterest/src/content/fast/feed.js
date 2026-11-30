@@ -153,7 +153,7 @@
       const card = a.closest('.card'), id = card && card.getAttribute('data-id');
       if (!id) return;
       e.preventDefault();
-      fast.viewer.open(id, { list: () => shown.map(p => p.id) });
+      fast.viewer.open(id, { list: () => shown.map(p => p.id), more: () => more() });
     });
 
     return {
