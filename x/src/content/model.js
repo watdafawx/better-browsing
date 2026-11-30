@@ -341,6 +341,28 @@
       const ins = findInstructions(data);
       if (!ins) return out;
       out.hasInstructions = true;
+      // feedback actions (Not interested, Show fewer…) sit in response_objects.feedback_actions, keyed; an entry names its keys
+      const fbActions = new Map();
+      {
+        const q = [data];
+        for (let n = 0; q.length && n < 3000; n++) {
+          const o = q.shift();
+          if (!isObj(o)) continue;
+          const acts = o.feedback_actions ?? o.feedbackActions;
+          if (isArr(acts)) {
+            for (const a of acts) {
+              const v = isObj(a) && isObj(a.value) ? a.value : null;
+              if (v) fbActions.set(str(a.key), { type: str(v.feedback_type ?? v.feedbackType), url: str(v.feedback_url ?? v.feedbackUrl), child: arr(v.child_keys ?? v.childKeys).map(str) });
+            }
+            continue;
+          }
+          for (const k in o) { const v = o[k]; if (isObj(v)) q.push(v); }
+        }
+      }
+      const dontLikeUrl = keys => {
+        for (const k of arr(keys)) { const a = fbActions.get(str(k)); if (a && a.type === 'DontLike' && /^\/?2\/timeline\/feedback\.json\?/.test(a.url)) return a.url; }
+        return '';
+      };
       const cursor = (c, entryId) => {
         const v = str(c.value);
         if (!v) return;
@@ -357,6 +379,11 @@
           if (promoted && !keepPromoted) { out.skippedPromoted++; return; }
           const tweet = normalizeTweet(ic.tweet_results);
           if (!tweet) return;
+          if (fbActions.size) {
+            const fk = get(ic, 'feedback_info', 'feedback_keys') ?? get(ic, 'feedbackInfo', 'feedbackKeys') ?? meta.feedbackKeys;
+            const u = dontLikeUrl(fk);
+            if (u) tweet.notInterestedUrl = u;
+          }
           out.items.push({ kind: 'tweet', entryId: meta.entryId, sortIndex: meta.sortIndex, tweet, promoted, display: str(ic.tweetDisplayType ?? ic.display_type) || null,
             pinned: !!meta.pinned, moduleId: meta.moduleId || null, moduleIndex: meta.moduleIndex ?? null });
         } else if (kind === 'TimelineUser') {
@@ -381,7 +408,7 @@
         else if (type === 'TimelineTimelineModule' || isArr(c.items)) {
           if (isPromoted(null, entryId) && !keepPromoted) { out.skippedPromoted++; return; }
           moduleItems(c.items, entryId, sortIndex);
-        } else item(c.itemContent ?? c.content, { entryId, sortIndex, pinned });
+        } else item(c.itemContent ?? c.content, { entryId, sortIndex, pinned, feedbackKeys: get(c, 'feedback_info', 'feedback_keys') ?? get(c, 'feedbackInfo', 'feedbackKeys') });
       };
       for (const i of ins) {
         if (!isObj(i)) continue;

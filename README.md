@@ -77,6 +77,7 @@ Settings live in each site's `localStorage`, so switching between the extension 
 
 ### X (Twitter) — [x/README.md](x/README.md)
 - **Fast UI (opt-in):** replaces X's heavy feed with a virtualized Shadow DOM timeline (**Home / For you / Following**, **Profiles**, **Search**, **Bookmarks**), **Thread Drawer** with hover prefetch (keeps your exact feed scroll position), native `<dialog>` **Media Lightbox**, **Notifications** popout, and **Messages** DM drawer.
+- **Not interested:** a button in the action bar (home feed posts) sends the same request as X's own menu (`/2/timeline/feedback.json`, `DontLike`, from the timeline's `feedback_actions`) and collapses the post.
 - **Post translation:** inline in-place translation via X's own translation endpoint with **Show original** toggle, and a gear under any translated post that switches X's own (Grok) auto-translate on or off per language. X sends such posts already translated, so **Show original** flips to the original text X sent along.
 - **Profile hovercards:** hover any avatar, display name, or `@mention` for an instant preview card (bio, follower/following counts, and optimistic Follow/Unfollow).
 - **Zero-JS mode & escape hatch:** blocks X's JS bundles automatically in the extension once Home is learned; press <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>X</kbd> or click **Native X** (or add `?xbb=native`) any time to drop straight back to native X.

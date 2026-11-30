@@ -24,6 +24,7 @@
     bm: '<path d="M6.5 4h11v16.5L12 16.8l-5.5 3.7z"/>',
     copy: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
     dl: '<path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19h14"/>',
+    ni: '<circle cx="12" cy="12" r="8.5"/><path d="M8.8 16c1.7-1.9 4.7-1.9 6.4 0M9.2 10h.01M14.8 10h.01"/>',
     share: '<path d="M12 3v12M7.5 7.5 12 3l4.5 4.5M5 14v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5"/>',
     check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
     views: '<path d="M5 20v-7M10 20V6M15 20v-9M20 20V9"/>',
@@ -276,6 +277,22 @@
   }
   // The first video/GIF of a post that has a plain MP4 (best bitrate first, from the model)
   const videoOf = t => ((t && t.media) || []).find(m => (m.type === 'video' || m.type === 'gif') && safe(m.url));
+  // "Not interested in this post": the same POST X's own menu sends (feedback_url from the timeline's feedback_actions)
+  async function notInterested(btn, id, ctx) {
+    const t = store.tweet(id);
+    if (!t || !t.notInterestedUrl || btn.classList.contains('busy')) return;
+    let u;
+    try { u = new URL(t.notInterestedUrl, 'https://api.x.com'); } catch { return; }
+    btn.classList.add('busy');
+    const query = {}; u.searchParams.forEach((v, k) => { query[k] = v; });
+    const r = await XBB.gql.rest('https://api.x.com' + u.pathname, { method: 'POST', query });
+    btn.classList.remove('busy');
+    if (r && r.ok) {
+      dismissed.add(id);
+      if (ctx && ctx.refresh) ctx.refresh(id);
+      else { const root = btn.getRootNode(); if (root && root.querySelectorAll) for (const a of root.querySelectorAll('article.tweet[data-id="' + id + '"]')) a.replaceWith(tweet(t, {})); }
+    } else fast.toast('Could not mark it as not interested' + (r && r.status ? ' (' + r.status + ')' : ''));
+  }
   async function download(btn, id) {
     const t = store.tweet(id), m = videoOf(t);
     if (!m) { fast.toast('No downloadable video in this post'); return; }
@@ -305,6 +322,7 @@
         s.likeRetweet === false ? null : act('lrt', v.liked && v.retweeted ? 'Undo like and retweet' : 'Like and retweet', undefined, v.liked && v.retweeted),
         act('bm', 'Bookmark', undefined, v.bookmarked),
         videoOf(t) ? act('dl', 'Download video') : null,
+        t.notInterestedUrl ? act('ni', 'Not interested in this post (X shows you fewer like it)') : null,
         s.embedLink === false ? null : act('copy', 'Copy link for Discord (shows the tweet and its video in the chat)'),
         act('share', 'Copy link to post')));
   }
@@ -331,6 +349,7 @@
   const expanded = new Set();
   const trCache = new Map();        // id -> { text, srcLang, provider, open }
   const trBusy = new Set();
+  const dismissed = new Set();      // posts marked Not interested this session (collapsed to a note)
   const showAlt = new Set();        // ids whose X-supplied other version of the text is shown (original <-> translation)
   const trxOpen = new Set();        // ids whose "auto-translate this language" row is open
   const trxState = {};              // lang -> true|false, what we last saved to X (X's own read op is not used)
@@ -474,6 +493,7 @@
   }
   function tweet(t, row = {}) {
     if (!t) return fallback(row.id, 'This post could not be shown here.');
+    if (dismissed.has(t.id)) return h('article', { class: 'tweet tomb', 'data-id': t.id }, h('div', { class: 'body' }, h('span', null, 'Thanks. X will use this to make your timeline better.')));
     if (t.unavailable || t.type !== 'tweet') return fallback(t.id, t.reason);
     try {
       const long = t.isLongform && !expanded.has(t.id) && !row.focal;
@@ -686,6 +706,7 @@
       else if (k === 'rt') { if (e.shiftKey || XBB.settings.quickRetweet === false) rtMenu(btn, id, ctx.root); else toggle('rt', id); }
       else if (k === 'lrt') likeRetweet(id);
       else if (k === 'dl') download(btn, id);
+      else if (k === 'ni') notInterested(btn, id, ctx);
       else if (k === 'copy') copyLink(btn, id, false);
       else if (k === 'share') copyLink(btn, id, true);
       else if (k === 'reply') {
