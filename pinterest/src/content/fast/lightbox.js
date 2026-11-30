@@ -347,9 +347,11 @@
     try { ui.box.releasePointerCapture(e.pointerId); } catch {}
   }
   function onBoxClick(e) {
+    const t = e.composedPath()[0];
+    // empty stage around the media (at 1x) closes, like Reddit's lightbox
+    if (t === ui.box && Z.s <= 1 && !dragMoved) { e.preventDefault(); fast.ov.closeAll(); return; }
     if (video) return;          // the video handles its own clicks (PIN.setupOwnVideo)
     if (dragMoved) { dragMoved = false; return; }
-    const t = e.composedPath()[0];
     // at 1x only the picture zooms (not the empty stage around it); zoomed, any click fits again
     if (Z.s > 1 || (t && t.tagName === 'IMG')) toggleZoom(e);
   }

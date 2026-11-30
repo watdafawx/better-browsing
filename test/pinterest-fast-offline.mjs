@@ -367,6 +367,16 @@ const FAST = { fastUi: true, fastUiTheme: 'black', videoMode: 'volume', videoVol
   await page.waitForTimeout(250);
   r.escY = await page.evaluate(() => scrollY);
   checks['Esc closes the viewer back to / on the exact scroll pixel'] = r.esc && r.escY === y0 && y0 === 333;
+  // a click on the empty stage around the picture (1x) closes the viewer; one on the picture does not
+  await page.evaluate(() => scrollTo(0, 0));
+  await page.waitForTimeout(200);
+  await page.locator('pin-fast .card[data-id="1000003"] a.media').click();
+  await until(page, root => { const d = root.querySelector('dialog.lb'); const img = d && d.querySelector('.st-box img'); return d && d.open && img && img.getAttribute('src') ? 1 : null; });
+  await page.waitForTimeout(200);
+  r.empty = await shadow(page, root => { const s = root.querySelector('dialog.lb .stage').getBoundingClientRect(), i = root.querySelector('dialog.lb .st-box img').getBoundingClientRect(); return { x: s.left + 6, y: s.top + 6, outside: i.left > s.left + 12 || i.top > s.top + 12 }; });
+  await page.mouse.click(r.empty.x, r.empty.y);
+  r.emptyClosed = await until(page, root => !root.querySelector('dialog.lb').open && location.pathname === '/' ? 1 : null, null, 2000);
+  checks['a click on the empty stage around the picture closes the viewer'] = !!r.emptyClosed && r.empty.outside !== false;
   // idea pin pages
   await page.evaluate(() => scrollTo(0, 0));
   await page.waitForTimeout(200);
