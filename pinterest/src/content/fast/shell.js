@@ -78,7 +78,8 @@
     const picker = bbThemes.mountPicker(root, {
       get: () => (PIN.settings && PIN.settings.fastUiTheme) || 'auto',
       auto: sysTheme, systemLabel: 'Light or dark as your system is', accent: '#e60023',
-      onChange: id => { PIN.settings.fastUiTheme = id; fast.patch({ fastUiTheme: id }); applyTheme(); }
+      onChange: id => { PIN.settings.fastUiTheme = id; fast.patch({ fastUiTheme: id }); applyTheme(); },
+      onPreview: id => { bbThemes.apply(host, id == null ? ((PIN.settings && PIN.settings.fastUiTheme) || 'auto') : id, { auto: sysTheme(), site: 'pin', page: true }); }
     });
     const seg = picker.el;
     const nativeBtn = h('button', { class: 'native', type: 'button', 'data-pin-to-native': '', title: "Pinterest's own page (Alt+Shift+P)" },

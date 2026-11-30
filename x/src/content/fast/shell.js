@@ -50,7 +50,8 @@
     const picker = bbThemes.mountPicker(root, {
       get: () => (XBB.settings && XBB.settings.fastUiTheme) || 'auto',
       auto: xTheme, systemLabel: "Same as X's own theme", accent: '#1d9bf0',
-      onChange: id => { XBB.saveSetting('fastUiTheme', id); XBB.settings.fastUiTheme = id; applyTheme(); }
+      onChange: id => { XBB.saveSetting('fastUiTheme', id); XBB.settings.fastUiTheme = id; applyTheme(); },
+      onPreview: id => { bbThemes.apply(host, id == null ? ((XBB.settings && XBB.settings.fastUiTheme) || 'auto') : id, { auto: xTheme(), site: 'x', page: true }); }
     });
     const seg = picker.el;
     const nativeBtn = h('button', { class: 'native-btn', type: 'button', 'data-xbb-to-native': '', title: "Show X's own page (Alt+Shift+X)" },

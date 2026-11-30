@@ -408,6 +408,14 @@ const scrollToTweet = (page, id, block = 'center') => page.evaluate(([id, block]
   await page.locator('xbb-fast [data-bt-open]').click();
   const tn = await page.evaluate(() => { const sr = document.querySelector('xbb-fast').shadowRoot; return { n: sr.querySelectorAll('.bt-item').length, label: sr.querySelector('.bt-cur').textContent, open: sr.querySelector('.bt-pop').matches(':popover-open') }; });
   check('picker: opens, lists 22 themes (3 classic + 19 Hopper)', tn.open && tn.n === 22 && tn.label === 'Dim', tn);
+  // hover preview: the page wears the theme under the pointer, nothing is saved, leaving the list puts the saved one back
+  await page.locator('xbb-fast [data-theme-pick="tokyo-night"]').hover();
+  await page.waitForTimeout(150);
+  const pv = await page.evaluate(() => { const h = document.querySelector('xbb-fast'); return { id: h.getAttribute('data-bb-theme'), saved: JSON.parse(localStorage.getItem('xbb-userscript-settings')).settings.fastUiTheme }; });
+  await page.mouse.move(5, 5);
+  await page.waitForTimeout(150);
+  const pv2 = await page.evaluate(() => { const h = document.querySelector('xbb-fast'); return { id: h.getAttribute('data-bb-theme'), t: h.getAttribute('data-theme'), saved: JSON.parse(localStorage.getItem('xbb-userscript-settings')).settings.fastUiTheme }; });
+  check('picker: hovering a theme previews it without saving; leaving restores the saved one', pv.id === 'tokyo-night' && pv.saved === 'dim' && pv2.id !== 'tokyo-night' && pv2.t === 'dim' && pv2.saved === 'dim', { pv, pv2 });
   await page.locator('xbb-fast [data-theme-pick="tokyo-night"]').click();
   await page.waitForTimeout(300);
   const tk = await page.evaluate(() => { const h = document.querySelector('xbb-fast'), sr = h.shadowRoot; return { t: h.getAttribute('data-theme'), id: h.getAttribute('data-bb-theme'), bg: getComputedStyle(h).backgroundColor, accent: h.style.getPropertyValue('--accent'), html: getComputedStyle(document.documentElement).backgroundColor, saved: JSON.parse(localStorage.getItem('xbb-userscript-settings')).settings.fastUiTheme, label: sr.querySelector('.bt-cur').textContent, pressed: sr.querySelector('[data-theme-pick="tokyo-night"]')?.getAttribute('aria-pressed') }; });

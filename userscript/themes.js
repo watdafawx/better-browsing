@@ -293,6 +293,8 @@ const bbThemes = (() => {
   /* The Appearance button and its popover, appended by the caller (`el`). opts:
        get()        the saved theme id ('auto' or an id)
        onChange(id) called with 'auto' or a theme id after a click (the caller saves it and calls apply)
+       onPreview(id|null) called while a theme row is hovered or focused (id), and with null when the pointer leaves or the
+                    popover closes: the caller applies that theme without saving it, null = the saved one again
        auto()       'black'|'dim'|'light' that "Follow system" means on this site
        systemLabel  the second line of the Follow system row
        accent       the site's accent for the classic themes' preview pills
@@ -354,6 +356,19 @@ const bbThemes = (() => {
         cus.length ? mk('div', { class: 'bt-grid' }, cus.map(t => item(t, sel))) : null].filter(Boolean));
     }
 
+    // hover / keyboard preview: the page wears the theme under the pointer until it leaves, the popover closes or a pick is made
+    let previewing = false;
+    function preview(id) {
+      if (!opts.onPreview || (id == null && !previewing)) return;
+      previewing = id != null;
+      try { opts.onPreview(id); } catch (e) { console.error('[bbThemes]', e); }
+    }
+    const pickOf = e => { const p = e.composedPath ? e.composedPath()[0] : e.target; const el = p && p.closest ? p.closest('[data-theme-pick]') : null; return el && pop.contains(el) ? el.getAttribute('data-theme-pick') : null; };
+    pop.addEventListener('pointerover', e => { if (e.pointerType === 'touch') return; const id = pickOf(e); preview(id); });
+    pop.addEventListener('pointerleave', () => preview(null));
+    pop.addEventListener('focusin', e => { const id = pickOf(e); if (id != null) preview(id); });
+    pop.addEventListener('focusout', e => { if (!e.relatedTarget || !pop.contains(e.relatedTarget)) preview(null); });
+
     const isOpen = () => { try { return supported ? pop.matches(':popover-open') : pop.classList.contains('bt-open'); } catch { return false; } };
     function place() {
       const r = btn.getBoundingClientRect(), w = Math.min(392, innerWidth - 16);
@@ -374,9 +389,10 @@ const bbThemes = (() => {
       pop.classList.remove('bt-open');
       if (!supported) pop.hidden = true;
       btn.setAttribute('aria-expanded', 'false');
+      preview(null);
     }
     pop.addEventListener('toggle', () => btn.setAttribute('aria-expanded', String(isOpen())));
-    const pick = id => { close(); try { opts.onChange && opts.onChange(id); } catch (e) { console.error('[bbThemes]', e); } };
+    const pick = id => { previewing = false; close(); try { opts.onChange && opts.onChange(id); } catch (e) { console.error('[bbThemes]', e); } };
 
     const say = (text, err) => { msg.textContent = text; msg.classList.toggle('err', !!err); };
     function add(text) {
