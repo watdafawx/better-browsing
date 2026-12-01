@@ -360,7 +360,7 @@
   const undoKind = new Map();       // id -> 'mute' | 'block' (what Undo reverses)
   const dismissMsg = new Map();     // id -> what the collapsed note says
   const dismissed = new Set();      // posts marked Not interested this session (collapsed to a note)
-  const showAlt = new Set();        // ids whose X-supplied other version of the text is shown (original <-> translation)
+  const showOrig = new Set();       // ids whose X-auto-translated post is toggled to show the original
   const trxOpen = new Set();        // ids whose "auto-translate this language" row is open
   const trxState = {};              // lang -> true|false, what we last saved to X (X's own read op is not used)
   try { Object.assign(trxState, JSON.parse(localStorage.getItem('xbb-x-autotr') || '{}')); } catch {}
@@ -406,14 +406,15 @@
       h('span', { class: 'tr-meta' }, '· takes effect for newly loaded posts'));
   }
   const gear = t => h('button', { class: 'tr-btn tr-gear', type: 'button', 'data-act': 'trx-open', 'data-id': t.id, title: 'Automatic translation settings', 'aria-label': 'Automatic translation settings' }, '⚙');
+  const useAlt = t => !!(t && t.altText && (t.altIsOriginal ? showOrig.has(t.id) : !showOrig.has(t.id)));
+  const showingTr = t => { const c = trCache.get(t.id); return !!((c && c.open) || (t.altText && !showOrig.has(t.id))); };
   function trWrap(t) {
     if (!t) return null;
     const c = trCache.get(t.id), loading = trBusy.has(t.id);
     const kids = [];
     if (t.altText) {
-      // X already translated (or can translate) this post: both versions came with it
-      const shown = showAlt.has(t.id);
-      const original = t.altIsOriginal ? shown : !shown;      // are we showing the original right now?
+      // X already translated this post: both versions came with it (default to showing the translation)
+      const original = showOrig.has(t.id);
       kids.push(h('span', { class: 'tr-meta' }, original ? 'Original ·' : 'Translated by X ·'),
         h('button', { class: 'tr-btn', type: 'button', 'data-act': 'alt', 'data-id': t.id }, original ? 'Show translation' : 'Show original'),
         h('span', { class: 'tr-meta' }, '·'), gear(t));
@@ -435,7 +436,7 @@
   function bodyFrag(t) {
     const c = trCache.get(t.id);
     if (c && c.open) return rich(t, { text: c.text, tagMap: trTags(t, c.text) });
-    if (t.altText && showAlt.has(t.id)) return rich(t, { text: t.altText, tagMap: trTags(t, t.altText) });
+    if (useAlt(t)) return rich(t, { text: t.altText, tagMap: trTags(t, t.altText) });
     return rich(t);
   }
   // hashtags of a translation, each tied to the ORIGINAL tag so a click searches the same thing
@@ -453,7 +454,7 @@
   function paintTr(id, root) {
     const t = store.tweet(id);
     if (!t || !root) return;
-    const c = trCache.get(id), show = !!((c && c.open) || (t.altText && showAlt.has(id)));
+    const show = showingTr(t);
     for (const art of root.querySelectorAll(`article.tweet[data-id="${id}"]`)) {
       const txt = art.querySelector(':scope > .body > .text');
       if (txt) {
@@ -515,10 +516,7 @@
         h('div', { class: 'body' },
           head(t),
           t.replyTo && t.replyTo.screenName && !row.threadPrev ? h('div', { class: 'reply-to' }, 'Replying to ', h('a', { href: '/' + t.replyTo.screenName }, '@' + t.replyTo.screenName)) : null,
-          t.text ? (() => {
-            const tr = trCache.get(t.id), showTr = !!((tr && tr.open) || (t.altText && showAlt.has(t.id)));
-            return h('div', { class: 'text' + (long ? ' clamp' : ''), lang: showTr ? null : (t.lang || null), dir: 'auto' }, bodyFrag(t));
-          })() : null,
+          t.text ? h('div', { class: 'text' + (long ? ' clamp' : ''), lang: showingTr(t) ? null : (t.lang || null), dir: 'auto' }, bodyFrag(t)) : null,
           long ? h('button', { class: 'show-more', type: 'button', 'data-act': 'more', 'data-id': t.id }, 'Show more') : null,
           trWrap(t),
           media(t),
@@ -762,7 +760,7 @@
       else if (k === 'translate') translate(id, (ctx && ctx.root) || (art && art.getRootNode()));
       else if (k === 'alt') {
         const root = (ctx && ctx.root) || (art && art.getRootNode());
-        if (showAlt.has(id)) showAlt.delete(id); else showAlt.add(id);
+        if (showOrig.has(id)) showOrig.delete(id); else showOrig.add(id);
         paintTr(id, root);
       }
       else if (k === 'trx-open') {

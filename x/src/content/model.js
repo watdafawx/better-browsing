@@ -16,7 +16,6 @@
   const str = v => typeof v === 'string' ? v : (typeof v === 'number' && isFinite(v) ? String(v) : '');
   const num = v => { const n = typeof v === 'string' && v.trim() !== '' ? Number(v) : v; return typeof n === 'number' && isFinite(n) ? n : 0; };
   const has = v => v !== undefined && v !== null && v !== '';
-  const seenTr = new Set();
   const get = (o, ...path) => { let c = o; for (const k of path) { if (!isObj(c)) return undefined; c = c[k]; } return c; };
   const idx = v => isArr(v) && v.length >= 2 ? [num(v[0]), num(v[1])] : null;
   const MAX_DEPTH = 3;
@@ -225,22 +224,6 @@
     }
 
     const author = authorOf(get(t, 'core', 'user_results'));
-    // X's own auto-translate (Grok) can hand us the post already translated, with the other version in a field
-    // whose name mentions "transl": log where (once per key path) and keep that text as altText.
-    const trStrings = [];
-    try {
-      const walk = (o, path, d, inTr) => {
-        if (!isObj(o) || d > 4) return;
-        for (const k of Object.keys(o)) {
-          if (k === 'core' || k === 'quoted_status_result' || k === 'retweeted_status_result') continue;
-          const v = o[k], p2 = path ? path + '.' + k : k, here = inTr || /transl/i.test(k);
-          if (here && typeof v === 'string' && v.length >= 8) trStrings.push(v);
-          if (/transl/i.test(k) && v != null && v !== false && !seenTr.has(p2)) { seenTr.add(p2); try { console.info('[XBB fast] translation field', p2, JSON.stringify(v).slice(0, 300)); } catch {} }
-          if (isObj(v)) walk(v, p2, d + 1, here);
-        }
-      };
-      walk(t, '', 0, false);
-    } catch {}
     const note = get(t, 'note_tweet', 'note_tweet_results', 'result');
     const isLong = isObj(note) && typeof note.text === 'string' && note.text.length > 0;
     let text, ents;
@@ -254,18 +237,16 @@
       const r = idx(det.display_text_range ?? lg.display_text_range);
       if (r && r[1] > r[0]) { const cps = Array.from(text); if (r[1] <= cps.length) text = cps.slice(r[0], r[1]).join(''); }
     }
-    // the other version of the text, and whether it is the original (the post's own language)
+    // X's own auto-translate (Grok): grok_translated_post_with_availability { is_available, data: { translation, preview_translation, ... } }
     let altText = '', altIsOriginal = false;
     {
-      const cur = text.trim();
-      const alt = trStrings.map(x => unescapeHtml(x).trim()).filter(x => x && x !== cur).sort((x, y) => y.length - x.length)[0];
-      if (alt) {
-        altText = alt;
-        const lang0 = str(det.lang ?? lg.lang).toLowerCase().split('-')[0];
-        const NONLATIN = /^(ja|zh|ko|ar|ru|uk|hi|th|he|fa|el|bn|ta|te|ur)$/.test(lang0);
-        const nl = x => { let n = 0, m = 0; for (const c of x) { if (/[\s0-9.,!?'"\-:;()]/.test(c)) continue; m++; if (!/[A-Za-z\u00C0-\u024F]/.test(c)) n++; } return m ? n / m : 0; };
-        altIsOriginal = NONLATIN ? nl(alt) > nl(cur) : true;
-      }
+      const gt = t.grok_translated_post_with_availability;
+      const rawTr = isObj(gt) && gt.is_available === true && isObj(gt.data)
+        ? (typeof gt.data.translation === 'string' && gt.data.translation.trim() ? gt.data.translation
+          : typeof gt.data.preview_translation === 'string' && gt.data.preview_translation.trim() ? gt.data.preview_translation : '')
+        : '';
+      const alt = unescapeHtml(rawTr).trim();
+      if (alt && alt !== text.trim()) altText = alt;
     }
     const mediaRaw = isArr(t.media_entities2) ? t.media_entities2 : isArr(get(lg, 'extended_entities', 'media')) ? lg.extended_entities.media : get(lg, 'entities', 'media');
     const ms = toMs(det.created_at_ms ?? lg.created_at);
@@ -282,6 +263,8 @@
       createdAt: iso(ms),
       createdAtMs: ms,
       text: text.trim(),
+      altText,
+      altIsOriginal,
       lang: str(det.lang ?? lg.lang),
       translatable: t.is_translatable === true || det.is_translatable === true || lg.is_translatable === true,
       isLongform: isLong,

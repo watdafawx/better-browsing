@@ -510,7 +510,22 @@ const errsOf = () => logs.filter(l => l.startsWith('[pageerror]'));
     ] }] } } } };
     const tl = XBB.model.extractTimeline(data);
     const one = XBB.model.normalizeTweet(relayTweet('8003', U.alice));
-    return { tl, one };
+    const trAvail = XBB.model.normalizeTweet({
+      __typename: 'Tweet', rest_id: '8004', is_translatable: true, core: { user_results: { result: U.alice } },
+      details: { full_text: 'おはようございます、今日もいい天気ですね', lang: 'ja', created_at_ms: 1763721004000 },
+      grok_translated_post_with_availability: { is_available: true, data: { source_language: 'ja', destination_language: 'en', translation: 'Good morning, the weather is nice today too' } }
+    });
+    const trUnavail = XBB.model.normalizeTweet({
+      __typename: 'Tweet', rest_id: '8005', is_translatable: true, core: { user_results: { result: U.alice } },
+      details: { full_text: 'ディオールのレザー財布', lang: 'ja', created_at_ms: 1763721005000 },
+      grok_translated_post_with_availability: { __typename: 'ApiGrokTranslateResponse', is_available: false }
+    });
+    const trEng = XBB.model.normalizeTweet({
+      __typename: 'Tweet', rest_id: '8006', is_translatable: false, core: { user_results: { result: U.alice } },
+      details: { full_text: 'Already in English', lang: 'en', created_at_ms: 1763721006000 },
+      grok_translated_post_with_availability: { __typename: 'ApiGrokTranslateResponse', is_available: false }
+    });
+    return { tl, one, trAvail, trUnavail, trEng };
   }, [U]);
   const ids = R.tl.items.map(i => i.tweet.id).join();
   check('relay: home_timeline_urt entries (entry_id, content.content) come out in order, the ad is skipped', ids === '8001,8002' && R.tl.skippedPromoted === 1 && R.tl.items[0].entryId === 'tweet-8001' && R.tl.items[0].sortIndex === '9', { ids, sk: R.tl.skippedPromoted, e: R.tl.items[0]?.entryId });
@@ -520,6 +535,7 @@ const errsOf = () => logs.filter(l => l.startsWith('[pageerror]'));
   check('relay: counts, views and perspective', a.stats?.likes === 7 && a.stats.retweets === 2 && a.stats.replies === 1 && a.stats.bookmarks === 4 && a.stats.views === 321 && a.viewer?.liked === true && a.viewer.bookmarked === true && a.viewer.retweeted === false, { s: a.stats, v: a.viewer });
   check('relay: media_entities2 photos with alt text, url_entities and mention_entities', a.media?.length === 2 && a.media[0].type === 'photo' && a.media[0].url.endsWith('R1.jpg') && a.media[1].alt === 'relay cat 2' && a.entities.urls[0].expandedUrl === 'https://example.test/r' && R.tl.items[1]?.tweet.entities.mentions[0].screenName === 'bob', { m: a.media, e: a.entities });
   check('relay: a bare tweet_results wrapper normalizes too', R.one?.id === '8003' && R.one.text === 'relay 8003' && R.one.stats.likes === 7, R.one);
+  check('relay: grok_translated_post_with_availability extracts translation only when is_available is true', R.trAvail?.altText === 'Good morning, the weather is nice today too' && R.trAvail.altIsOriginal === false && R.trUnavail?.altText === '' && R.trUnavail.translatable === true && R.trEng?.altText === '' && R.trEng.translatable === false, { trAvail: R.trAvail, trUnavail: R.trUnavail, trEng: R.trEng });
   await ctx.close();
 }
 
