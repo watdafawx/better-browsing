@@ -27,10 +27,12 @@ export async function awayChecks(page) {
     await page.waitForTimeout(600);
     out[kind + 'StaysPaused'] = await paused();
     await away(kind, false);
+    await page.waitForTimeout(500);
+    out[kind + 'Resumed'] = !(await paused());
   }
   return out;
 }
 export const awayOk = (name, o) => ({
-  [name + ': a video pauses when the tab is hidden and nothing starts it meanwhile']: !!(o.hiddenStarted && o.hiddenPaused && o.hiddenStaysPaused),
-  [name + ': a video pauses when the window loses focus and nothing starts it meanwhile']: !!(o.blurStarted && o.blurPaused && o.blurStaysPaused),
+  [name + ': a video pauses when the tab is hidden, stays paused meanwhile, and resumes when visible']: !!(o.hiddenStarted && o.hiddenPaused && o.hiddenStaysPaused && o.hiddenResumed),
+  [name + ': a video pauses when the window loses focus, stays paused meanwhile, and resumes on focus']: !!(o.blurStarted && o.blurPaused && o.blurStaysPaused && o.blurResumed),
 });

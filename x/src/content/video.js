@@ -100,15 +100,37 @@
   const quiet = v => { v._xbbQuiet = performance.now(); pageEl(v).pause(); };   // a pause that is ours, not yours
   const isPip = v => document.pictureInPictureElement === v;
 
-  // ---------- tab hidden / window unfocused: pause, and let nothing start meanwhile ----------
+  // ---------- tab hidden / window unfocused: pause, stop starts meanwhile, resume on return ----------
+  const awayPaused = new Set();
   let blurred = false;
   const away = () => !!XBB.settings.videoPauseOnHide && (document.hidden || blurred);
   const pauseAway = () => {
     if (!away()) return;
-    for (const v of score.keys()) if (v.isConnected && managed(v) && !v.paused && !isPip(v)) quiet(v);   // ours, not yours: it resumes when you are back
+    for (const v of score.keys()) if (v.isConnected && managed(v) && !v.paused && !isPip(v)) { awayPaused.add(v); quiet(v); }
+  };
+  const resumeAway = () => {
+    if (away()) return;
+    if (awayPaused.size) {
+      const list = [...awayPaused];
+      awayPaused.clear();
+      const s = XBB.settings;
+      for (const v of list) {
+        if (!v.isConnected || !managed(v) || !inScope(v) || !v.paused || v.ended || userPaused.has(v)) continue;
+        if (s.videoPauseOffscreen && sc(v) < 0.15) continue;
+        if (s.videoMode === 'off' || s.videoMode === 'default') {
+          start(v);
+          if (s.videoOneAtATime) break;
+        } else if (sc(v) >= 0.25 && sc(v) < 0.5) {
+          setPick(v);
+          start(v);
+          if (s.videoOneAtATime) return;
+        }
+      }
+    }
+    schedule(0);
   };
   addEventListener('blur', () => setTimeout(() => { if (!document.hasFocus()) { blurred = true; pauseAway(); } }));
-  addEventListener('focus', () => { blurred = false; schedule(0); });
+  addEventListener('focus', () => { blurred = false; resumeAway(); });
 
   function start(v) {
     const src = v.currentSrc || v.src || '';
@@ -300,6 +322,7 @@
       score.delete(v);
       seen.delete(v);
       userPaused.delete(v);
+      awayPaused.delete(v);
       if (pick === v) setPick(null);
       if (chosen === v) chosen = null;
       if (shadowed.delete(v)) {
@@ -336,7 +359,7 @@
   addEventListener('scroll', () => {
     schedule(120);                       // evaluate once scroll pauses/throttles; never force layout mid-scroll
   }, { passive: true, capture: true });
-  document.addEventListener('visibilitychange', () => { if (document.hidden) pauseAway(); else schedule(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) pauseAway(); else resumeAway(); });
   XBB.onSettings(s => {
     root.dataset.xbbVideo = JSON.stringify({ mode: s.videoMode, volume: +s.videoVolume || 0, one: !!s.videoOneAtATime, loop: !!s.videoLoop });
     root.classList.toggle('xbb-native', !!s.nativeControls);

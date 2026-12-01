@@ -413,6 +413,22 @@ if (!FF) {
     await ctx.close();
   }
   {
+    const { ctx, page } = await open({ videoMode: 'off' }, '/feed', 700);
+    await page.waitForTimeout(600);
+    const vid = await page.evaluate(() => { const v = document.querySelector('video'); return v && v.id; });
+    await page.locator('#' + vid).click();
+    await page.evaluate(id => { const v = document.getElementById(id); v.muted = true; return v.play(); }, vid);
+    await page.waitForTimeout(400);
+    const started = await run(page);
+    await away(page, 'blur', true);
+    await page.waitForTimeout(600);
+    const paused = await run(page);
+    await away(page, 'blur', false);
+    const resumed = await settle(page, 1);
+    check('window unfocused (videoMode off): manually started video pauses and resumes on focus', started.includes(vid) && paused.length === 0 && resumed.includes(vid), { vid, started, paused, resumed });
+    await ctx.close();
+  }
+  {
     const { ctx, page } = await open({ videoPauseOnHide: false }, '/feed', 700);
     await page.waitForTimeout(1500);
     await away(page, 'hidden', true); await away(page, 'blur', true);

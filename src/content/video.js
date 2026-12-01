@@ -7,19 +7,37 @@
   }, true));
   const gesture = () => Date.now() - lastGesture < 1200;
 
-  // Tab hidden or window unfocused: pause everything that plays, and let nothing start meanwhile
+  // Tab hidden or window unfocused: pause everything that plays, stop starts meanwhile, resume on return
   const known = new Set();         // every <video> guard() has seen, including those inside players' shadow roots
+  const awayPaused = new Set();    // videos pauseAway() paused, to resume when the tab/window is active again
   let blurred = false;
   const away = () => !!RBE.settings.videoPauseOnHide && (document.hidden || blurred);
   const pauseAway = () => {
     if (!away()) return;
-    for (const v of known) { if (!v.isConnected) known.delete(v); else if (!v.paused && document.pictureInPictureElement !== v) v.pause(); }
+    for (const v of known) {
+      if (!v.isConnected) { known.delete(v); awayPaused.delete(v); }
+      else if (!v.paused && document.pictureInPictureElement !== v) { awayPaused.add(v); v.pause(); }
+    }
     if (RBE.ext && RBE.ext.send) RBE.ext.send({ type: 'bb-pause-frames' });
     for (const f of frameSrc.keys()) { try { f.contentWindow?.postMessage({ bbRgPause: true }, '*'); } catch {} }
   };
-  document.addEventListener('visibilitychange', () => { if (document.hidden) pauseAway(); });
+  const resumeAway = () => {
+    if (away() || !awayPaused.size) return;
+    const list = [...awayPaused];
+    awayPaused.clear();
+    const s = RBE.settings;
+    const lbOpen = document.documentElement.hasAttribute('data-rbe-lb');
+    for (const v of list) {
+      if (!v.isConnected || !v.paused || v.ended || v.dataset.rbeUserPaused) continue;
+      if (lbOpen && !v.dataset.rbeOwn && !v.closest('.rbe-root')) continue;
+      if (s.videoPauseOffscreen && outOfView(v)) continue;
+      if (v.dataset.rbeOwn) tryPlay(v);
+      else v.play().catch(() => {});
+    }
+  };
+  document.addEventListener('visibilitychange', () => { if (document.hidden) pauseAway(); else resumeAway(); });
   addEventListener('blur', () => setTimeout(() => { if (!document.hasFocus()) { blurred = true; pauseAway(); } }));
-  addEventListener('focus', () => { blurred = false; });
+  addEventListener('focus', () => { blurred = false; resumeAway(); });
 
   // A click/key on THIS video's player in the last moment: the video, its own container a level or two up, or
   // anything in the same shadow root. Never as far up as <body>, or every earlier click would count for every
@@ -103,6 +121,7 @@
     v.addEventListener('playing', () => { v._rbePlaying = true; if (v.dataset.rbeUserPaused) delete v.dataset.rbeUserPaused; });
     // A pause right after a click/key on that player is the user's: never undo it later.
     v.addEventListener('pause', () => {
+      if (away()) return;
       if (userOn(v)) {
         v._rbePlaying = false;
         v.dataset.rbeUserPaused = '1';

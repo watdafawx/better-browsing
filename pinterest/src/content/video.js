@@ -10,15 +10,30 @@
   const gesture = () => Date.now() - lastGesture < 1200;
 
   const known = new Set();          // every <video> we have seen
+  const awayPaused = new Set();     // videos pauseAway() paused, to resume when the tab/window is active again
   let blurred = false;
   const away = () => !!PIN.settings.videoPauseOnHide && (document.hidden || blurred);
   const pauseAway = () => {
     if (!away()) return;
-    for (const v of known) { if (!v.isConnected) known.delete(v); else if (!v.paused && document.pictureInPictureElement !== v) v.pause(); }
+    for (const v of known) {
+      if (!v.isConnected) { known.delete(v); awayPaused.delete(v); }
+      else if (!v.paused && document.pictureInPictureElement !== v) { awayPaused.add(v); v.pause(); }
+    }
   };
-  document.addEventListener('visibilitychange', () => { if (document.hidden) pauseAway(); });
+  const resumeAway = () => {
+    if (away() || !awayPaused.size) return;
+    const list = [...awayPaused];
+    awayPaused.clear();
+    for (const v of list) {
+      if (!v.isConnected || !v.paused || v.ended || v.dataset.pinUserPaused) continue;
+      if (PIN.settings.videoPauseOffscreen && v._pinInView === false) continue;
+      if (v.dataset.pinOwn) PIN.tryPlay(v);
+      else v.play().catch(() => {});
+    }
+  };
+  document.addEventListener('visibilitychange', () => { if (document.hidden) pauseAway(); else resumeAway(); });
   addEventListener('blur', () => setTimeout(() => { if (!document.hasFocus()) { blurred = true; pauseAway(); } }));
-  addEventListener('focus', () => { blurred = false; });
+  addEventListener('focus', () => { blurred = false; resumeAway(); });
 
   const seen = new WeakSet();
   const io = new IntersectionObserver(entries => {
@@ -76,6 +91,7 @@
       return false;
     };
     v.addEventListener('pause', () => {
+      if (away()) return;
       if (userPausedIt()) {
         v._pinPlaying = false;
         v.dataset.pinUserPaused = '1';

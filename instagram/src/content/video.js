@@ -116,16 +116,27 @@
     if (a && !a.hasAttribute('href')) a.setAttribute('href', a.dataset.igbHref);
   }
 
-  // Tab hidden or window unfocused: pause whatever plays (not Picture-in-Picture), and stop Instagram starting more
+  // Tab hidden or window unfocused: pause whatever plays (not Picture-in-Picture), stop starts meanwhile, resume on return
+  const awayPaused = new Set();
   let blurred = false;
   const away = () => !!IGB.settings.videoPauseOnHide && (document.hidden || blurred);
   const pauseAway = () => {
     if (!away()) return;
-    document.querySelectorAll('video').forEach(v => { if (!v.paused && document.pictureInPictureElement !== v) v.pause(); });
+    document.querySelectorAll('video').forEach(v => { if (!v.paused && document.pictureInPictureElement !== v) { awayPaused.add(v); v.pause(); } });
   };
-  document.addEventListener('visibilitychange', () => { if (document.hidden) pauseAway(); });
+  const resumeAway = () => {
+    if (away() || !awayPaused.size) return;
+    const list = [...awayPaused];
+    awayPaused.clear();
+    for (const v of list) {
+      if (!v.isConnected || !v.paused || v.ended) continue;
+      if (IGB.settings.videoPauseOffscreen && v._igbInView === false && !ours(v) && !isTile(v)) continue;
+      v.play().catch(() => {});
+    }
+  };
+  document.addEventListener('visibilitychange', () => { if (document.hidden) pauseAway(); else resumeAway(); });
   addEventListener('blur', () => setTimeout(() => { if (!document.hasFocus()) { blurred = true; pauseAway(); } }));
-  addEventListener('focus', () => { blurred = false; });
+  addEventListener('focus', () => { blurred = false; resumeAway(); });
   document.addEventListener('play', e => {
     const v = e.target;
     if (!(v instanceof HTMLVideoElement)) return;
