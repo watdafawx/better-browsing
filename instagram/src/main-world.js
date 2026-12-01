@@ -44,9 +44,16 @@
   new MutationObserver(readCfg).observe(root, { attributes: true, attributeFilter: ['data-igb-video'] });
 
   const ours = el => !!el.closest?.('.igb-root');
-  // Grid tiles (explore, profile, reels tab) play silent previews inside a link: leave them alone.
+  // Grid tiles (explore, profile, reels tab) play silent previews inside a link; chat/comment GIFs
+  // (picker tiles, Giphy/Tenor, small inline animations) are silent loops too: leave them alone.
   // Feed videos sit inside a link too, but within an <article>.
-  const tile = el => !!el.closest?.('a[href]') && !el.closest('article, [role="dialog"]');
+  const gifSrc = el => /\b(giphy|tenor)\.com\b/i.test(el.currentSrc || el.src || '');
+  const small = el => { const r = el.getBoundingClientRect?.(); return !!r && r.width > 0 && (r.width < 200 || r.height < 80); };
+  const tile = el =>
+    (!!el.closest?.('a[href]') && !el.closest('article, [role="dialog"]')) ||
+    !!el.closest?.('button, [role="option"], [role="gridcell"]') ||
+    gifSrc(el) ||
+    small(el);
   const active = el => {
     const m = cfg.mode;
     return !!m && m !== 'default' && el instanceof HTMLVideoElement && !ours(el) && !tile(el);

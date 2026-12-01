@@ -106,6 +106,15 @@ const sideCap = `<div id="side" style="position:fixed;left:20px;bottom:20px;widt
 </script>`;
 const reels = `<!doctype html><html><head><title>reels</title>${igScript}${capScript}</head><body style="margin:0;background:#000">
 <main>${sideCap}<div id="col" style="height:900px;overflow-y:auto;scroll-snap-type:y mandatory">${[1, 2, 3].map(reel).join('')}</div></main></body></html>`;
+const direct = `<!doctype html><html><head><title>direct</title>${igScript}<script>window.__gifPick=0;</script></head><body style="margin:0;background:#000;color:#fff">
+<main style="padding:20px;display:flex;gap:20px">
+  <div id="gif-picker" role="dialog" style="width:340px;display:grid;grid-template-columns:repeat(3,104px);gap:6px">
+    <div role="button" onclick="window.__gifPick++"><video id="gif1" src="https://cdn.example.test/gif1.mp4" muted loop playsinline style="width:104px;height:90px;display:block;background:#333"></video></div>
+    <button type="button" onclick="window.__gifPick++"><video id="gif2" src="https://cdn.example.test/gif2.mp4" muted loop playsinline style="width:104px;height:90px;display:block;background:#333"></video></button>
+  </div>
+  <video id="chatgif" src="https://media1.giphy.com/media/abc/giphy.mp4" muted loop playsinline style="width:240px;height:200px;display:block;background:#333"></video>
+  <video id="dmvid" src="https://cdn.example.test/dmvid.mp4" playsinline style="width:280px;height:360px;display:block;background:#222"></video>
+</main></body></html>`;
 
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64');
 const reqs = [];
@@ -128,10 +137,11 @@ const fixtures = async route => {
   if (u.pathname.endsWith('.mp4')) return route.fulfill({ status: 404, body: '' });
   if (u.pathname.startsWith('/explore')) return route.fulfill({ status: 200, contentType: 'text/html', body: explore });
   if (u.pathname.startsWith('/reels/')) return route.fulfill({ status: 200, contentType: 'text/html', body: reels });
+  if (u.pathname.startsWith('/direct/')) return route.fulfill({ status: 200, contentType: 'text/html', body: direct });
   if (u.pathname === '/') return route.fulfill({ status: 200, contentType: 'text/html', body: feed });
   return route.fulfill({ status: 404, body: '' });
 };
-await ctx.route(/instagram\.com|example\.test/, fixtures);
+await ctx.route(/instagram\.com|example\.test|giphy\.com/, fixtures);
 await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: 'https://www.instagram.com' });
 await ctx.addCookies([{ name: 'csrftoken', value: 'testcsrf', domain: '.instagram.com', path: '/' }]);
 
@@ -223,6 +233,21 @@ await page.goto('https://www.instagram.com/explore/');
 await page.waitForTimeout(1200);
 const tile = await page.evaluate(() => { const v = document.getElementById('tilevid'); return { controls: v.controls, muted: v.muted }; });
 check('grid preview video left alone', !tile.controls && tile.muted, tile);
+
+// ---------- chat GIF picker & Giphy GIFs left alone; real DM video keeps controls ----------
+await page.goto('https://www.instagram.com/direct/t/123/');
+await page.waitForTimeout(1200);
+const dmState = await page.evaluate(() => {
+  const info = id => { const v = document.getElementById(id); return { controls: v.controls, muted: v.muted, native: v.dataset.igbNative || null }; };
+  return { gif1: info('gif1'), gif2: info('gif2'), chatgif: info('chatgif'), dmvid: info('dmvid') };
+});
+await page.click('#gif1');
+await page.click('#gif2');
+const gifPicks = await page.evaluate(() => window.__gifPick);
+check('chat GIF picker tiles left alone and clickable', !dmState.gif1.controls && !dmState.gif1.native && dmState.gif1.muted && !dmState.gif2.controls && !dmState.gif2.native && dmState.gif2.muted && gifPicks === 2, { ...dmState, gifPicks });
+check('sent Giphy GIF left alone, real DM video gets native controls', !dmState.chatgif.controls && dmState.chatgif.muted && dmState.dmvid.controls && !dmState.dmvid.muted, dmState);
+await page.goto('https://www.instagram.com/explore/');
+await page.waitForTimeout(800);
 
 const histBefore = await page.evaluate(() => history.length);
 await page.click('a[href="/p/PHOTOAAAAAA/"]');

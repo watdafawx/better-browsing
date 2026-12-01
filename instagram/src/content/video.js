@@ -1,9 +1,16 @@
 /* Native controls on Instagram's videos, offscreen pause, audio settings for the page world */
 (() => {
   const root = document.documentElement;
-  // Grid previews (explore, profile) are silent loops inside a link: not real players.
+  // Grid previews (explore, profile) are silent loops inside a link; chat/comment GIFs
+  // (picker tiles, Giphy/Tenor, small inline animations) are silent loops too: not real players.
   // Feed videos are inside a link too, but within an <article>.
-  const isTile = v => !!v.closest('a[href]') && !v.closest('article, [role="dialog"]');
+  const isGifSrc = v => /\b(giphy|tenor)\.com\b/i.test(v.currentSrc || v.src || '');
+  const isSmall = v => { const r = v.getBoundingClientRect(); return r.width > 0 && (r.width < 200 || r.height < 80); };
+  const isTile = v =>
+    (!!v.closest('a[href]') && !v.closest('article, [role="dialog"]')) ||
+    !!v.closest('button, [role="option"], [role="gridcell"]') ||
+    isGifSrc(v) ||
+    isSmall(v);
   const isStory = () => location.pathname.startsWith('/stories/'); // taps on the overlay = next/prev story
   const ours = v => !!v.closest('.igb-root');
   const onReels = () => location.pathname.startsWith('/reels/');
@@ -84,10 +91,10 @@
   }
 
   function prep(v) {
-    if (ours(v) || isTile(v)) return;
-    const s = IGB.settings;
-    syncLoop(v);
-    const on = s.nativeControls && !isStory();
+    if (ours(v)) return;
+    const tile = isTile(v);
+    if (!tile) syncLoop(v);
+    const on = !tile && IGB.settings.nativeControls && !isStory();
     if (on) {
       if (!v.controls) v.controls = true;
       v.dataset.igbNative = '1';
