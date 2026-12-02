@@ -544,6 +544,54 @@ check('not interested: Undo', undo?.body.m_pk === mediaId('SINGLECCCCC') && unhi
   const popClosedAfterSend = !(await page.$('.igb-share-pop'));
   check('quick share: multi-select + note sends to user and group thread', btnText === 'Send to 2' && sentToThread && sentToUser && notesOk && popClosedAfterSend, { btnText, sentToThread, sentToUser, notesOk, popClosedAfterSend });
 
+  // Click-hold & drag multi-select + Quick Groups (create, persist, toggle-select, 1-click send, delete)
+  await page.locator('.igb-tools .igb-share-btn').click();
+  await page.waitForSelector('.igb-share-pop .igb-share-row', { timeout: 3000 }).catch(() => {});
+  const r0Box = await page.locator('.igb-share-row').nth(0).boundingBox();
+  const r2Box = await page.locator('.igb-share-row').nth(2).boundingBox();
+  await page.mouse.move(r0Box.x + 40, r0Box.y + r0Box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(r2Box.x + 40, r2Box.y + r2Box.height / 2, { steps: 6 });
+  await page.mouse.up();
+  await page.waitForTimeout(150);
+  const dragSelected = await page.evaluate(() => [...document.querySelectorAll('.igb-share-row.sel')].map(r => r.dataset.key));
+  const dragBtnText = await page.locator('.igb-share-send-all').textContent();
+  check('quick share: click-hold & drag multi-selects across rows', dragSelected.length === 3 && dragBtnText === 'Send to 3', { dragSelected, dragBtnText });
+
+  // Save selected 3 as a Quick Group "Squad", close & reopen to verify persistence
+  await page.locator('.igb-share-new-grp').click();
+  await page.locator('.igb-share-gname').fill('Meme Squad');
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(250);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(150);
+  await page.locator('.igb-tools .igb-share-btn').click();
+  await page.waitForSelector('.igb-share-group-row', { timeout: 3000 }).catch(() => {});
+  const grpState = await page.evaluate(() => {
+    const g = document.querySelector('.igb-share-group-row');
+    return g ? { name: g.querySelector('.igb-share-name')?.textContent, count: g.querySelector('.igb-share-gbadge')?.textContent, firstSec: document.querySelector('.igb-share-sec')?.textContent } : null;
+  });
+  // Clicking group row selects all 3 members
+  await page.locator('.igb-share-group-row').click();
+  await page.waitForTimeout(150);
+  const grpSelectedCount = await page.locator('.igb-share-row.sel').count();
+  // 1-click Send on the group sends to all 3 members
+  const beforeGrpSend = gqlPosted.length;
+  await page.locator('.igb-share-group-row .igb-share-one').click();
+  await page.waitForTimeout(400);
+  const grpSends = gqlPosted.slice(beforeGrpSend).filter(g => g.op === 'IGDirectMediaShareMutation');
+  const grpMarked = await page.evaluate(() => document.querySelector('.igb-share-group-row .igb-share-one')?.textContent === '✓');
+  // Delete group
+  await page.locator('.igb-share-group-row .igb-share-gdel').click();
+  await page.waitForTimeout(200);
+  const grpDeleted = !(await page.$('.igb-share-group-row'));
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(150);
+  check('quick share: Quick Groups create, persist, select-all, 1-click send, and delete',
+    grpState?.name === 'Meme Squad' && grpState?.count === '3' && grpState?.firstSec === 'Groups' &&
+    grpSelectedCount === 3 && grpSends.length === 3 && grpMarked && grpDeleted,
+    { grpState, grpSelectedCount, grpSendsCount: grpSends.length, grpMarked, grpDeleted });
+
   // Bonus fix: non-media modal [role="dialog"] in viewport center hides .igb-tools
   await page.evaluate(() => {
     const dlg = document.createElement('div');

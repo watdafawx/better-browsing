@@ -222,6 +222,51 @@ article.igb-ni::before {
 }
 .igb-share-row:hover { background: rgba(255, 255, 255, .06); }
 .igb-share-row.sel { background: rgba(0, 149, 246, .16); }
+.igb-share-list.dragging, .igb-share-list.dragging * { user-select: none; -webkit-user-select: none; }
+.igb-share-group-row {
+  display: flex; align-items: center; gap: 8px; padding: 6px 10px; cursor: pointer;
+  transition: background .08s;
+}
+.igb-share-group-row:hover { background: rgba(255, 255, 255, .06); }
+.igb-share-group-row.sel { background: rgba(0, 149, 246, .16); }
+.igb-share-gbadge {
+  flex: none; width: 28px; height: 28px; border-radius: 8px;
+  background: rgba(0, 149, 246, .2); color: #5ebeff;
+  display: inline-flex; align-items: center; justify-content: center;
+  font-weight: 700; font-size: 12px;
+}
+.igb-share-gdel {
+  flex: none; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; cursor: pointer;
+  background: transparent; color: #7c8496; font-size: 12px; line-height: 24px;
+}
+.igb-share-gdel:hover { background: rgba(248, 113, 113, .16); color: #f87171; }
+.igb-share-gbar {
+  display: flex; align-items: center; gap: 6px; padding: 6px 10px;
+  border-top: 1px solid rgba(255, 255, 255, .08); background: #181b22;
+}
+.igb-share-gbar[hidden] { display: none; }
+.igb-share-gname {
+  flex: 1; min-width: 0; height: 28px; padding: 0 9px;
+  border: 1px solid rgba(255, 255, 255, .14); border-radius: 7px;
+  background: #14161c; color: #f0f2f5; font: inherit; outline: none;
+}
+.igb-share-gname:focus { border-color: rgb(0, 149, 246); }
+.igb-share-gsave {
+  flex: none; height: 28px; padding: 0 10px; border: 0; border-radius: 7px; cursor: pointer;
+  background: rgb(0, 149, 246); color: #fff; font: 600 12px/28px inherit;
+}
+.igb-share-gsave:hover { background: rgb(24, 119, 242); }
+.igb-share-gcancel {
+  flex: none; width: 26px; height: 28px; border: 0; border-radius: 7px; cursor: pointer;
+  background: transparent; color: #8f96a6; font-size: 13px;
+}
+.igb-share-gcancel:hover { background: rgba(255, 255, 255, .08); color: #fff; }
+.igb-share-new-grp {
+  flex: none; height: 30px; padding: 0 9px; border: 1px solid rgba(255, 255, 255, .14); border-radius: 8px;
+  background: transparent; color: #cfd3dc; font: 600 12px/28px inherit; cursor: pointer; white-space: nowrap;
+}
+.igb-share-new-grp:hover { background: rgba(255, 255, 255, .08); color: #fff; }
+.igb-share-new-grp[hidden] { display: none; }
 .igb-share-cb {
   flex: none; width: 15px; height: 15px; margin: 0; cursor: pointer; accent-color: rgb(0, 149, 246);
 }

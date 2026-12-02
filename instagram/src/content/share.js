@@ -1,7 +1,7 @@
-/* Quick Share popover: compact DM share menu beside a post or in the lightbox, with pinned
-   people/groups, recent & search recipients (PolarisShareSheetV3 GraphQL), quick 1-click send,
-   and multi-select with optional note (IGDirectMediaShareMutation / IGDirectReelShareMutation /
-   IGDirectTextSendMutation). */
+/* Quick Share popover: compact DM share menu beside a post or in the lightbox, with custom Quick
+   Groups, pinned people/groups, recent & search recipients (PolarisShareSheetV3 GraphQL),
+   click-hold-drag multi-select, quick 1-click send, and optional note (IGDirectMediaShareMutation /
+   IGDirectReelShareMutation / IGDirectTextSendMutation). */
 (() => {
   const h = IGB.h;
 
@@ -14,6 +14,7 @@
   };
 
   const rKey = r => `${r.type}:${r.id}`;
+  const cleanRecipient = r => ({ type: r.type, id: r.id, name: r.name, sub: r.sub || '', avatar: r.avatar || '' });
   const otid = () => ((BigInt(Date.now()) << 22n) | BigInt(Math.floor(Math.random() * 0x400000))).toString();
 
   function normRecipient(raw) {
@@ -103,7 +104,7 @@
     }
   }
 
-  // ---------- pinned storage ----------
+  // ---------- pinned & custom groups storage ----------
   function getPinned() {
     const arr = IGB.settings.pinnedShareRecipients;
     return Array.isArray(arr) ? arr.filter(r => r && r.id && r.type) : [];
@@ -114,18 +115,46 @@
     const exists = cur.some(x => rKey(x) === k);
     const next = exists
       ? cur.filter(x => rKey(x) !== k)
-      : [{ type: r.type, id: r.id, name: r.name, sub: r.sub, avatar: r.avatar }, ...cur];
+      : [cleanRecipient(r), ...cur];
     IGB.settings.pinnedShareRecipients = next;
     await IGB.saveSetting('pinnedShareRecipients', next);
     return !exists;
   }
 
+  function getGroups() {
+    const arr = IGB.settings.shareGroups;
+    return Array.isArray(arr) ? arr.filter(g => g && g.id && g.name && Array.isArray(g.members) && g.members.length) : [];
+  }
+  async function saveGroup(name, members) {
+    const cleanName = name.trim();
+    if (!cleanName || !members.length) return null;
+    const cur = getGroups();
+    const existing = cur.find(g => g.name.toLowerCase() === cleanName.toLowerCase());
+    const entry = {
+      id: existing ? existing.id : 'g_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
+      name: cleanName,
+      members: members.map(cleanRecipient)
+    };
+    const next = existing ? cur.map(g => (g.id === existing.id ? entry : g)) : [entry, ...cur];
+    IGB.settings.shareGroups = next;
+    await IGB.saveSetting('shareGroups', next);
+    return entry;
+  }
+  async function deleteGroup(id) {
+    const next = getGroups().filter(g => g.id !== id);
+    IGB.settings.shareGroups = next;
+    await IGB.saveSetting('shareGroups', next);
+  }
+
   // ---------- popover UI ----------
   let pop = null, popAnchor = null, searchT = 0;
+  let dragCleanup = null;
 
   function closePop() {
     if (!pop) return;
     clearTimeout(searchT);
+    dragCleanup?.();
+    dragCleanup = null;
     pop.remove();
     pop = null;
     popAnchor = null;
@@ -153,8 +182,8 @@
   function positionPop() {
     if (!pop || !popAnchor) return;
     const ar = popAnchor.getBoundingClientRect();
-    const pw = pop.offsetWidth || 300;
-    const ph = pop.offsetHeight || 380;
+    const pw = pop.offsetWidth || 312;
+    const ph = pop.offsetHeight || 400;
     const pad = 8;
     let x = ar.right + pad;
     if (x + pw > innerWidth - pad) x = ar.left - pw - pad;
@@ -185,23 +214,43 @@
 
     const selected = new Map();
     const sentKeys = new Set();
+    const sentGroups = new Set();
+    const rowMap = new Map(); // rKey -> { r, row, cb }
     let recent = recentCache || [];
     let searchRes = null;
     let query = '';
     let loading = !recentCache;
     let loadErr = '';
     let sendingAll = false;
+    let creatingGroup = false;
     let searchSeq = 0;
+
+    // Click-hold-drag multi-select state
+    let dragSel = null; // { state: boolean }
+    let suppressClick = false;
 
     const searchInp = h('input', {
       class: 'igb-share-search', type: 'search', placeholder: 'Search people or groups…',
       'aria-label': 'Search people or groups', spellcheck: 'false', autocomplete: 'off'
     });
     const listEl = h('div', { class: 'igb-share-list', role: 'listbox', 'aria-multiselectable': 'true' });
+    const groupBar = h('div', { class: 'igb-share-gbar', hidden: true });
+    const groupNameInp = h('input', {
+      class: 'igb-share-gname', type: 'text', placeholder: 'Group name…',
+      'aria-label': 'Group name', autocomplete: 'off'
+    });
+    const groupSaveBtn = h('button', { class: 'igb-share-gsave', type: 'button' }, 'Save');
+    const groupCancelBtn = h('button', { class: 'igb-share-gcancel', type: 'button', title: 'Cancel' }, '✕');
+    groupBar.append(groupNameInp, groupSaveBtn, groupCancelBtn);
+
     const noteInp = h('input', {
       class: 'igb-share-note', type: 'text', placeholder: 'Add a note…',
       'aria-label': 'Optional note', autocomplete: 'off'
     });
+    const newGroupBtn = h('button', {
+      class: 'igb-share-new-grp', type: 'button', hidden: true,
+      title: 'Save selected people as a Quick Group'
+    }, '+ Group');
     const sendAllBtn = h('button', { class: 'igb-share-send-all', type: 'button', disabled: true }, 'Send');
 
     popAnchor = anchorEl;
@@ -211,18 +260,74 @@
         h('button', { class: 'igb-share-close', type: 'button', title: 'Close (Esc)', 'aria-label': 'Close', onclick: closePop }, '✕')
       ),
       listEl,
-      h('div', { class: 'igb-share-foot' }, noteInp, sendAllBtn)
+      groupBar,
+      h('div', { class: 'igb-share-foot' }, noteInp, newGroupBtn, sendAllBtn)
     );
+
+    function setRowSelected(k, r, on) {
+      const had = selected.has(k);
+      if (on === had) return;
+      if (on) selected.set(k, r);
+      else selected.delete(k);
+      const entry = rowMap.get(k);
+      if (entry) {
+        entry.cb.checked = on;
+        entry.row.classList.toggle('sel', on);
+        entry.row.setAttribute('aria-selected', String(on));
+      }
+    }
+
+    function syncGroupHighlights() {
+      for (const el of listEl.querySelectorAll('.igb-share-group-row')) {
+        const g = getGroups().find(x => x.id === el.dataset.groupId);
+        const allIn = !!g && g.members.every(m => selected.has(rKey(m)));
+        el.classList.toggle('sel', allIn);
+      }
+    }
 
     function updateFooter() {
       const n = selected.size;
       sendAllBtn.disabled = sendingAll || n === 0;
       sendAllBtn.textContent = sendingAll ? 'Sending…' : (n > 0 ? `Send to ${n}` : 'Send');
+      newGroupBtn.hidden = n < 1 || creatingGroup;
+      if (n === 0 && creatingGroup) {
+        creatingGroup = false;
+        groupBar.hidden = true;
+      }
+      syncGroupHighlights();
     }
 
-    async function doSendAll() {
-      if (sendingAll || selected.size === 0) return;
-      const targets = [...selected.values()];
+    function endDrag() {
+      if (!dragSel) return;
+      dragSel = null;
+      listEl.classList.remove('dragging');
+      setTimeout(() => { suppressClick = false; }, 0);
+    }
+    const onDragMove = e => {
+      if (!dragSel) return;
+      if (!(e.buttons & 1)) { endDrag(); return; }
+      const hit = document.elementFromPoint(e.clientX, e.clientY)?.closest?.('.igb-share-row');
+      if (!hit || !listEl.contains(hit)) return;
+      const k = hit.dataset.key;
+      const entry = rowMap.get(k);
+      if (entry) {
+        setRowSelected(k, entry.r, dragSel.state);
+        updateFooter();
+      }
+    };
+    addEventListener('pointermove', onDragMove, true);
+    addEventListener('pointerup', endDrag, true);
+    addEventListener('pointercancel', endDrag, true);
+    addEventListener('blur', endDrag);
+    dragCleanup = () => {
+      removeEventListener('pointermove', onDragMove, true);
+      removeEventListener('pointerup', endDrag, true);
+      removeEventListener('pointercancel', endDrag, true);
+      removeEventListener('blur', endDrag);
+    };
+
+    async function doSendBatch(targets, labelOnAll) {
+      if (sendingAll || !targets.length) return false;
       const note = noteInp.value.trim();
       sendingAll = true;
       updateFooter();
@@ -240,15 +345,19 @@
         }
       });
       if (okCount === targets.length) {
-        const label = okCount === 1 ? targets[0].name : `${okCount} chats`;
+        const label = labelOnAll || (okCount === 1 ? targets[0].name : `${okCount} chats`);
         IGB.toast?.(`Sent to ${label}.`);
-        closePop();
-        return;
+        return true;
       }
       if (okCount > 0) IGB.toast?.(`Sent to ${okCount}, failed: ${failed.join(', ')}.`);
       else IGB.toast?.(`Could not send (${results[0]?.reason?.message || 'error'}).`);
       updateFooter();
       renderList();
+      return false;
+    }
+
+    async function doSendAll() {
+      if (await doSendBatch([...selected.values()])) closePop();
     }
 
     async function doSendOne(r, btn) {
@@ -273,6 +382,61 @@
       }
     }
 
+    async function doSendGroup(g, btn) {
+      if (btn.disabled) return;
+      btn.disabled = true;
+      btn.textContent = '…';
+      const ok = await doSendBatch(g.members, `${g.name} (${g.members.length})`);
+      if (ok) {
+        sentGroups.add(g.id);
+        btn.textContent = '✓';
+        btn.classList.add('sent');
+        updateFooter();
+        renderList();
+      } else {
+        btn.disabled = false;
+        btn.textContent = 'Send';
+      }
+    }
+
+    function makeGroupRow(g) {
+      const allIn = g.members.every(m => selected.has(rKey(m)));
+      const isSent = sentGroups.has(g.id);
+      const preview = g.members.map(m => m.name).join(', ');
+      const sendBtn = h('button', {
+        class: 'igb-share-one' + (isSent ? ' sent' : ''), type: 'button',
+        title: `Send to ${g.name} (${g.members.length})`, disabled: isSent || false,
+        onclick: e => { e.stopPropagation(); doSendGroup(g, sendBtn); }
+      }, isSent ? '✓' : 'Send');
+      const delBtn = h('button', {
+        class: 'igb-share-gdel', type: 'button',
+        title: `Delete group ${g.name}`, 'aria-label': `Delete group ${g.name}`,
+        onclick: async e => {
+          e.stopPropagation();
+          await deleteGroup(g.id);
+          renderList();
+        }
+      }, '✕');
+      return h('div', {
+        class: 'igb-share-group-row' + (allIn ? ' sel' : ''),
+        'data-group-id': g.id,
+        title: `Click to select/unselect all ${g.members.length} members`,
+        onclick: () => {
+          const selectAll = !g.members.every(m => selected.has(rKey(m)));
+          for (const m of g.members) setRowSelected(rKey(m), m, selectAll);
+          updateFooter();
+        }
+      },
+        h('span', { class: 'igb-share-gbadge', 'aria-hidden': 'true' }, String(g.members.length)),
+        h('div', { class: 'igb-share-info' },
+          h('div', { class: 'igb-share-name' }, g.name),
+          h('div', { class: 'igb-share-sub' }, preview)
+        ),
+        sendBtn,
+        delBtn
+      );
+    }
+
     function makeRow(r, isPinned) {
       const k = rKey(r);
       const isSel = selected.has(k);
@@ -280,16 +444,13 @@
       const cb = h('input', {
         class: 'igb-share-cb', type: 'checkbox', checked: isSel || false, tabIndex: '-1',
         'aria-label': `Select ${r.name}`,
-        onclick: e => { e.stopPropagation(); toggleSelect(); }
+        onclick: e => {
+          e.stopPropagation();
+          if (suppressClick) { e.preventDefault(); return; }
+          setRowSelected(k, r, !selected.has(k));
+          updateFooter();
+        }
       });
-      function toggleSelect() {
-        if (selected.has(k)) selected.delete(k);
-        else selected.set(k, r);
-        cb.checked = selected.has(k);
-        row.classList.toggle('sel', cb.checked);
-        row.setAttribute('aria-selected', String(cb.checked));
-        updateFooter();
-      }
       const oneBtn = h('button', {
         class: 'igb-share-one' + (isSent ? ' sent' : ''), type: 'button',
         title: `Send to ${r.name}`, disabled: isSent || false,
@@ -308,7 +469,21 @@
       const row = h('div', {
         class: 'igb-share-row' + (isSel ? ' sel' : ''),
         role: 'option', 'aria-selected': String(isSel), 'data-key': k,
-        onclick: toggleSelect
+        onpointerdown: e => {
+          if (e.button !== 0 || e.target.closest('button')) return;
+          e.preventDefault();
+          const nextState = !selected.has(k);
+          dragSel = { state: nextState };
+          suppressClick = true;
+          listEl.classList.add('dragging');
+          setRowSelected(k, r, nextState);
+          updateFooter();
+        },
+        onclick: () => {
+          if (suppressClick) return;
+          setRowSelected(k, r, !selected.has(k));
+          updateFooter();
+        }
       },
         cb,
         avatarEl(r),
@@ -319,11 +494,17 @@
         oneBtn,
         pinBtn
       );
+      rowMap.set(k, { r, row, cb });
       return row;
     }
 
     function renderList() {
+      rowMap.clear();
       const q = query.trim().toLowerCase();
+      const groupsAll = getGroups();
+      const groups = q
+        ? groupsAll.filter(g => g.name.toLowerCase().includes(q) || g.members.some(m => m.name.toLowerCase().includes(q) || (m.sub || '').toLowerCase().includes(q)))
+        : groupsAll;
       const pinnedAll = getPinned();
       const pinnedKeys = new Set(pinnedAll.map(rKey));
       const pinned = q
@@ -333,6 +514,10 @@
       const rest = source.filter(r => !pinnedKeys.has(rKey(r)));
 
       const kids = [];
+      if (groups.length) {
+        kids.push(h('div', { class: 'igb-share-sec' }, 'Groups'));
+        for (const g of groups) kids.push(makeGroupRow(g));
+      }
       if (pinned.length) {
         kids.push(h('div', { class: 'igb-share-sec' }, 'Pinned'));
         for (const r of pinned) kids.push(makeRow(r, true));
@@ -344,12 +529,49 @@
       } else if (rest.length) {
         kids.push(h('div', { class: 'igb-share-sec' }, q ? 'Search results' : 'Recent'));
         for (const r of rest) kids.push(makeRow(r, false));
-      } else if (!pinned.length) {
+      } else if (!pinned.length && !groups.length) {
         kids.push(h('div', { class: 'igb-share-msg' }, q ? 'No matches.' : 'No recent chats found.'));
       }
       listEl.replaceChildren(...kids);
       positionPop();
     }
+
+    // Group creation bar
+    newGroupBtn.addEventListener('click', () => {
+      creatingGroup = true;
+      groupBar.hidden = false;
+      newGroupBtn.hidden = true;
+      groupNameInp.value = '';
+      groupNameInp.focus({ preventScroll: true });
+      positionPop();
+    });
+    async function commitGroup() {
+      const name = groupNameInp.value.trim();
+      if (!name || !selected.size) return;
+      const saved = await saveGroup(name, [...selected.values()]);
+      creatingGroup = false;
+      groupBar.hidden = true;
+      if (saved) IGB.toast?.(`Saved group "${saved.name}" (${saved.members.length}).`);
+      updateFooter();
+      renderList();
+    }
+    groupSaveBtn.addEventListener('click', commitGroup);
+    groupCancelBtn.addEventListener('click', () => {
+      creatingGroup = false;
+      groupBar.hidden = true;
+      updateFooter();
+      positionPop();
+    });
+    groupNameInp.addEventListener('keydown', e => {
+      if (e.key === 'Enter') { e.preventDefault(); commitGroup(); }
+      else if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        creatingGroup = false;
+        groupBar.hidden = true;
+        updateFooter();
+      }
+    });
 
     searchInp.addEventListener('input', () => {
       query = searchInp.value;
@@ -421,7 +643,7 @@
 
   IGB.shareButton = post => h('button', {
     class: 'igb-tool igb-share-btn', type: 'button',
-    title: 'Quick Share (pinned chats + multi-select)', 'aria-label': 'Quick Share',
+    title: 'Quick Share (groups, pinned chats + multi-select)', 'aria-label': 'Quick Share',
     onclick: e => {
       e.preventDefault();
       e.stopPropagation();
