@@ -592,6 +592,39 @@ check('not interested: Undo', undo?.body.m_pk === mediaId('SINGLECCCCC') && unhi
     grpSelectedCount === 3 && grpSends.length === 3 && grpMarked && grpDeleted,
     { grpState, grpSelectedCount, grpSendsCount: grpSends.length, grpMarked, grpDeleted });
 
+  // Hover flyout: shows pinned chat when pinned + 1-click send; falls back to Top 5 when nothing pinned
+  const shareBox = await page.locator('.igb-tools .igb-share-btn').boundingBox();
+  await page.mouse.move(shareBox.x + shareBox.width / 2, shareBox.y + shareBox.height / 2);
+  await page.waitForSelector('.igb-share-hover .igb-share-hitem', { timeout: 3000 }).catch(() => {});
+  const hoverPinned = await page.evaluate(() => ({
+    head: document.querySelector('.igb-share-hhead')?.textContent,
+    keys: [...document.querySelectorAll('.igb-share-hitem')].map(el => el.dataset.key)
+  }));
+  const beforeHoverSend = gqlPosted.length;
+  await page.locator('.igb-share-hover .igb-share-hitem').first().click();
+  await page.waitForTimeout(300);
+  const hoverSent = gqlPosted.slice(beforeHoverSend).some(g => g.op === 'IGDirectMediaShareMutation' && g.vars?.send_data?.thread_id === '9001');
+  // Unpin thread:9001 and re-hover: should show Top 5 recent
+  await page.mouse.move(5, 5);
+  await page.waitForTimeout(300);
+  await page.evaluate(() => IGB.saveSetting('pinnedShareRecipients', []));
+  await page.waitForTimeout(250);
+  await page.mouse.move(sb.x + sb.width / 2, sb.y + sb.height / 2);
+  await page.waitForSelector('.igb-tools:not([hidden]) .igb-share-btn', { timeout: 3000 }).catch(() => {});
+  const shareBox2 = await page.locator('.igb-tools .igb-share-btn').boundingBox();
+  await page.mouse.move(shareBox2.x + shareBox2.width / 2, shareBox2.y + shareBox2.height / 2);
+  await page.waitForSelector('.igb-share-hover .igb-share-hitem', { timeout: 3000 }).catch(() => {});
+  const hoverTop5 = await page.evaluate(() => ({
+    head: document.querySelector('.igb-share-hhead')?.textContent,
+    count: document.querySelectorAll('.igb-share-hitem').length
+  }));
+  await page.mouse.move(5, 5);
+  await page.waitForTimeout(300);
+  check('quick share: hover flyout shows pinned (1-click send) or Top 5 when unpinned',
+    hoverPinned.head === 'Quick send' && hoverPinned.keys.join(',') === 'thread:9001' && hoverSent &&
+    hoverTop5.head === 'Top 5' && hoverTop5.count === 3,
+    { hoverPinned, hoverSent, hoverTop5 });
+
   // Bonus fix: non-media modal [role="dialog"] in viewport center hides .igb-tools
   await page.evaluate(() => {
     const dlg = document.createElement('div');

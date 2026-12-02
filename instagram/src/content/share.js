@@ -146,9 +146,19 @@
     await IGB.saveSetting('shareGroups', next);
   }
 
-  // ---------- popover UI ----------
+  // ---------- popover & hover flyout UI ----------
   let pop = null, popAnchor = null, searchT = 0;
   let dragCleanup = null;
+  let hoverEl = null, hoverAnchor = null, hoverOpenT = 0, hoverCloseT = 0;
+
+  function closeHover() {
+    clearTimeout(hoverOpenT); hoverOpenT = 0;
+    clearTimeout(hoverCloseT); hoverCloseT = 0;
+    if (!hoverEl) return;
+    hoverEl.remove();
+    hoverEl = null;
+    hoverAnchor = null;
+  }
 
   function closePop() {
     if (!pop) return;
@@ -162,8 +172,8 @@
     removeEventListener('keydown', onKey, true);
     removeEventListener('resize', positionPop);
   }
-  IGB.shareOpen = () => !!pop;
-  IGB.closeQuickShare = closePop;
+  IGB.shareOpen = () => !!(pop || hoverEl);
+  IGB.closeQuickShare = () => { closeHover(); closePop(); };
 
   function onOutside(e) {
     if (!pop) return;
@@ -204,6 +214,7 @@
   }
 
   IGB.openQuickShare = function (anchorEl, post) {
+    closeHover();
     if (pop && popAnchor === anchorEl) { closePop(); return; }
     closePop();
 
@@ -641,9 +652,138 @@
     }
   };
 
+  function positionNear(el, anchor, pad = 6) {
+    const ar = anchor.getBoundingClientRect();
+    const pw = el.offsetWidth || 210;
+    const ph = el.offsetHeight || 220;
+    const margin = 8;
+    let x = ar.right + pad;
+    if (x + pw > innerWidth - margin) x = ar.left - pw - pad;
+    if (x < margin) x = Math.max(margin, innerWidth - pw - margin);
+    let y = ar.top;
+    if (y + ph > innerHeight - margin) y = innerHeight - ph - margin;
+    if (y < margin) y = margin;
+    el.style.left = Math.round(x) + 'px';
+    el.style.top = Math.round(y) + 'px';
+  }
+
+  function scheduleHoverClose() {
+    clearTimeout(hoverOpenT); hoverOpenT = 0;
+    clearTimeout(hoverCloseT);
+    hoverCloseT = setTimeout(closeHover, 180);
+  }
+
+  function openHoverMenu(anchorEl, post) {
+    if (pop) return;
+    if (hoverEl && hoverAnchor === anchorEl) { clearTimeout(hoverCloseT); return; }
+    closeHover();
+    const code = post?.code?.();
+    if (!code) return;
+    const isReel = !!post.reel;
+    const mediaId = IGB.mediaId(code);
+
+    const groups = getGroups();
+    const pinned = getPinned();
+    const hasCustom = pinned.length > 0 || groups.length > 0;
+
+    hoverAnchor = anchorEl;
+    const body = h('div', { class: 'igb-share-hlist' });
+    hoverEl = h('div', { class: 'igb-root igb-share-hover', role: 'menu', 'aria-label': 'Quick send' },
+      h('div', { class: 'igb-share-hhead' }, hasCustom ? 'Quick send' : 'Top 5'),
+      body
+    );
+    hoverEl.addEventListener('mouseenter', () => clearTimeout(hoverCloseT));
+    hoverEl.addEventListener('mouseleave', scheduleHoverClose);
+
+    function makeHoverPerson(r) {
+      const status = h('span', { class: 'igb-share-hgo' }, 'Send');
+      const btn = h('button', {
+        class: 'igb-share-hitem', type: 'button', role: 'menuitem', 'data-key': rKey(r),
+        onclick: async e => {
+          e.preventDefault(); e.stopPropagation();
+          if (btn.disabled) return;
+          btn.disabled = true;
+          status.textContent = '…';
+          try {
+            await sendToOne(mediaId, isReel, r, '');
+            btn.classList.add('sent');
+            status.textContent = '✓';
+            IGB.toast?.(`Sent to ${r.name}.`);
+          } catch (err) {
+            btn.disabled = false;
+            status.textContent = 'Send';
+            IGB.toast?.(`Could not send to ${r.name} (${err.message}).`);
+          }
+        }
+      }, avatarEl(r), h('span', { class: 'igb-share-hname' }, r.name), status);
+      return btn;
+    }
+
+    function makeHoverGroup(g) {
+      const status = h('span', { class: 'igb-share-hgo' }, 'Send');
+      const btn = h('button', {
+        class: 'igb-share-hitem', type: 'button', role: 'menuitem', 'data-group-id': g.id,
+        onclick: async e => {
+          e.preventDefault(); e.stopPropagation();
+          if (btn.disabled) return;
+          btn.disabled = true;
+          status.textContent = '…';
+          const res = await Promise.allSettled(g.members.map(m => sendToOne(mediaId, isReel, m, '')));
+          const ok = res.filter(x => x.status === 'fulfilled').length;
+          if (ok === g.members.length) {
+            btn.classList.add('sent');
+            status.textContent = '✓';
+            IGB.toast?.(`Sent to ${g.name} (${ok}).`);
+          } else {
+            btn.disabled = false;
+            status.textContent = 'Send';
+            IGB.toast?.(ok > 0 ? `Sent to ${ok}/${g.members.length} in ${g.name}.` : `Could not send to ${g.name}.`);
+          }
+        }
+      },
+        h('span', { class: 'igb-share-gbadge igb-share-hgbadge', 'aria-hidden': 'true' }, String(g.members.length)),
+        h('span', { class: 'igb-share-hname' }, g.name),
+        status
+      );
+      return btn;
+    }
+
+    document.body.append(hoverEl);
+    if (hasCustom) {
+      const items = [...groups.map(makeHoverGroup), ...pinned.map(makeHoverPerson)];
+      body.replaceChildren(...items);
+      positionNear(hoverEl, anchorEl, 6);
+    } else if (recentCache) {
+      const top5 = recentCache.slice(0, 5);
+      body.replaceChildren(...(top5.length ? top5.map(makeHoverPerson) : [h('div', { class: 'igb-share-hmsg' }, 'No recent chats.')]));
+      positionNear(hoverEl, anchorEl, 6);
+    } else {
+      body.replaceChildren(h('div', { class: 'igb-share-hmsg' }, 'Loading…'));
+      positionNear(hoverEl, anchorEl, 6);
+      fetchRecent().then(list => {
+        if (!hoverEl || hoverAnchor !== anchorEl) return;
+        const top5 = list.slice(0, 5);
+        body.replaceChildren(...(top5.length ? top5.map(makeHoverPerson) : [h('div', { class: 'igb-share-hmsg' }, 'No recent chats.')]));
+        positionNear(hoverEl, anchorEl, 6);
+      }, () => {
+        if (!hoverEl || hoverAnchor !== anchorEl) return;
+        body.replaceChildren(h('div', { class: 'igb-share-hmsg' }, 'Click ✈ to open.'));
+        positionNear(hoverEl, anchorEl, 6);
+      });
+    }
+  }
+
   IGB.shareButton = post => h('button', {
     class: 'igb-tool igb-share-btn', type: 'button',
-    title: 'Quick Share (groups, pinned chats + multi-select)', 'aria-label': 'Quick Share',
+    title: 'Quick Share (hover for quick send, click for full menu)', 'aria-label': 'Quick Share',
+    onmouseenter: e => {
+      if (pop) return;
+      const btn = e.currentTarget;
+      clearTimeout(hoverCloseT);
+      clearTimeout(hoverOpenT);
+      hoverOpenT = setTimeout(() => openHoverMenu(btn, post), 140);
+    },
+    onmouseleave: scheduleHoverClose,
     onclick: e => {
       e.preventDefault();
       e.stopPropagation();

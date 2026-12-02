@@ -307,3 +307,38 @@ article.igb-ni::before {
 .igb-share-send-all:hover:not(:disabled) { background: rgb(24, 119, 242); }
 .igb-share-send-all:disabled { opacity: .4; cursor: default; }
 
+/* ---------- Quick Share hover flyout ---------- */
+.igb-share-hover {
+  position: fixed; z-index: 2147483150;
+  width: 224px; max-width: calc(100vw - 16px); max-height: min(320px, calc(100vh - 16px));
+  display: flex; flex-direction: column;
+  background: #20232a; color: #f0f2f5;
+  border: 1px solid rgba(255, 255, 255, .12); border-radius: 10px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, .5);
+  font: 13px/1.3 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  overflow: hidden;
+}
+.igb-share-hover * { box-sizing: border-box; }
+.igb-share-hhead {
+  padding: 6px 10px 4px; font-size: 11px; font-weight: 600; letter-spacing: .04em;
+  text-transform: uppercase; color: #8f96a6;
+  border-bottom: 1px solid rgba(255, 255, 255, .07);
+}
+.igb-share-hlist { overflow-y: auto; overscroll-behavior: contain; padding: 4px 0; scrollbar-width: thin; }
+.igb-share-hmsg { padding: 12px 10px; text-align: center; color: #8f96a6; font-size: 12px; }
+.igb-share-hitem {
+  width: 100%; display: flex; align-items: center; gap: 8px; padding: 5px 10px;
+  border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer;
+}
+.igb-share-hitem:hover:not(:disabled) { background: rgba(255, 255, 255, .07); }
+.igb-share-hitem .igb-share-av { width: 24px; height: 24px; font-size: 11px; }
+.igb-share-hgbadge { width: 24px; height: 24px; border-radius: 7px; font-size: 11px; }
+.igb-share-hname { flex: 1; min-width: 0; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.igb-share-hgo {
+  flex: none; padding: 2px 7px; border-radius: 5px;
+  background: rgba(0, 149, 246, .18); color: #5ebeff; font-size: 11px; font-weight: 600;
+}
+.igb-share-hitem:hover:not(:disabled) .igb-share-hgo { background: rgb(0, 149, 246); color: #fff; }
+.igb-share-hitem.sent { cursor: default; }
+.igb-share-hitem.sent .igb-share-hgo { background: rgba(34, 197, 94, .2); color: #4ade80; }
+
