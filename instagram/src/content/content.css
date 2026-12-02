@@ -8,6 +8,20 @@ html.igb-native .igb-ov { opacity: 0 !important; }
 html.igb-native .igb-cap { pointer-events: none !important; }
 html.igb-native .igb-cap .igb-hit { pointer-events: auto !important; }
 html.igb-native .igb-cap .igb-hit .igb-ov { pointer-events: none !important; }
+/* Feed video header overlay lifted cleanly above the video body */
+html.igb-native .igb-lift-box { margin-top: var(--igb-lift-h, 0px) !important; overflow: visible !important; }
+html.igb-native .igb-lift-rel { position: relative !important; }
+html.igb-native .igb-lift-open { overflow: visible !important; }
+html.igb-native .igb-lifted-top {
+  position: absolute !important; top: var(--igb-lift-top, calc(-1 * var(--igb-lift-h, 0px))) !important; bottom: auto !important;
+  left: 0 !important; right: 0 !important; z-index: 2 !important;
+  background: transparent !important; background-image: none !important;
+  pointer-events: auto !important;
+}
+html.igb-native .igb-lifted-top * { pointer-events: auto !important; }
+html.igb-native .igb-lifted-top.igb-lifted-light {
+  background: #1a1a1a !important; border-radius: 6px 6px 0 0 !important;
+}
 
 /* ---------- captions ---------- */
 a.igb-link { color: #4cb5f9; text-decoration: none; pointer-events: auto; }

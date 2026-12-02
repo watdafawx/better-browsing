@@ -33,35 +33,103 @@
     document.querySelectorAll('.igb-root video').forEach(v => { v.loop = !!s.videoLoop; });
   });
 
+  function isLightBg() {
+    const bg = getComputedStyle(document.body).backgroundColor;
+    const m = bg.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+    return !!m && (+m[1] + +m[2] + +m[3] > 380);
+  }
+  // Feed videos put the post header (avatar, username, Follow, ...) as an overlay at the top of the
+  // video. Lift it above the video box via CSS (no React reparenting) regardless of wrapper depth.
+  function liftFeedHeader(v, vr) {
+    const art = v.closest('article');
+    if (!art || v.closest('[role="dialog"]') || onReels()) return;
+    if (art.querySelector('.igb-lifted-top')) return;
+    const topPts = [[0.12, 0.06], [0.3, 0.06], [0.5, 0.06], [0.82, 0.06], [0.12, 0.11], [0.5, 0.11]];
+    let hdr = null;
+    for (const [fx, fy] of topPts) {
+      const x = vr.left + vr.width * fx, y = vr.top + vr.height * fy;
+      if (x < 0 || y < 0 || x > innerWidth || y > innerHeight) continue;
+      for (const e of document.elementsFromPoint(x, y)) {
+        if (e === v || e.contains(v)) break;
+        if (!art.contains(e) || e.closest('.igb-root, .igb-ov, .igb-lifted-top')) continue;
+        for (let p = e; p && art.contains(p) && !p.contains(v); p = p.parentElement) {
+          const pr = p.getBoundingClientRect();
+          if (pr.height >= 24 && pr.height <= Math.min(110, vr.height * 0.35) && pr.top >= vr.top - 8 && pr.top <= vr.top + 32 && pr.width >= vr.width * 0.45 && hasContent(p)) {
+            hdr = p;
+          }
+        }
+        if (hdr) break;
+      }
+      if (hdr) break;
+    }
+    if (!hdr) return;
+    // Lowest common ancestor of hdr and v (guaranteed inside art)
+    let a = hdr.parentElement;
+    while (a && !a.contains(v)) a = a.parentElement;
+    if (!a || !art.contains(a)) return;
+    // Outermost single-video wrapper inside art (same height as the video)
+    let box = a;
+    for (let p = a.parentElement; p && p !== art; p = p.parentElement) {
+      const pr = p.getBoundingClientRect();
+      if (Math.abs(pr.height - vr.height) <= 24 && Math.abs(pr.top - vr.top) <= 16) box = p;
+      else break;
+    }
+    const liftH = Math.ceil(hdr.getBoundingClientRect().height) + 6;
+    // Measure offsetParent BEFORE adding margin-top to box (which shifts both box and offsetParent down by liftH)
+    const needsRel = !hdr.offsetParent || !box.contains(hdr.offsetParent);
+    const opTop = needsRel ? vr.top : hdr.offsetParent.getBoundingClientRect().top;
+    const liftTop = Math.round(vr.top - opTop - liftH);
+    box.classList.add('igb-lift-box');
+    box.style.setProperty('--igb-lift-h', liftH + 'px');
+    if (needsRel) box.classList.add('igb-lift-rel');
+    for (let p = hdr.parentElement; p && p !== box.parentElement; p = p.parentElement) p.classList.add('igb-lift-open');
+    hdr.style.setProperty('--igb-lift-top', liftTop + 'px');
+    hdr.classList.add('igb-lifted-top');
+    hdr.classList.toggle('igb-lifted-light', isLightBg());
+  }
+
+  // On a feed <article> video, once the top header has been lifted above the video, nothing else
+  // belongs overlaid inside the video box (mute/tag circles, sr-only spans, gradients, tap layers).
+  // Hide every overlay subtree that does not hold the lifted header.
+  function hideFeedOverlay(o) {
+    if (o.classList.contains('igb-lifted-top')) return;
+    if (!o.querySelector('.igb-lifted-top')) { o.classList.add('igb-ov'); return; }
+    o.classList.add('igb-cap');
+    for (const c of o.children) hideFeedOverlay(c);
+  }
+
   // Instagram lays a transparent overlay (its play button, mute button, tag icon, double-tap like)
   // over every <video>, so the browser's own controls can't be clicked. Find whatever sits on top of
   // the video and mark the sibling subtree that holds it; CSS then makes it click-through and hides it.
   function markOverlay(v) {
     const vr = v.getBoundingClientRect();
     if (vr.width < 80 || vr.height < 80) return;
-    // A grid, so buttons in the corners and along the edges are found too (Instagram's mute button
-    // sits in the bottom-right corner, its centre at about 0.96 / 0.98)
+    liftFeedHeader(v, vr);
+    // A grid, so buttons in the corners and along the edges are found too (Instagram's mute/tag
+    // circles sit near the bottom corners)
     const pts = [];
-    for (const fy of [0.04, 0.27, 0.5, 0.73, 0.97]) for (const fx of [0.04, 0.5, 0.96]) pts.push([fx, fy]);
+    for (const fy of [0.04, 0.27, 0.5, 0.73, 0.94, 0.97]) for (const fx of [0.04, 0.5, 0.96]) pts.push([fx, fy]);
+    pts.push([0.06, 0.94], [0.08, 0.94], [0.88, 0.94], [0.94, 0.94]);
+    const art = v.closest('article');
+    const isFeed = !!art && !v.closest('[role="dialog"]') && !onReels();
     for (const [fx, fy] of pts) {
       const x = vr.left + vr.width * fx, y = vr.top + vr.height * fy;
       if (x < 0 || y < 0 || x > innerWidth || y > innerHeight) continue;
       for (const e of document.elementsFromPoint(x, y)) {
         if (e === v || e.contains(v)) break;           // reached the video or its ancestors
-        if (e.closest('.igb-root, .igb-ov')) continue;
+        if (e.closest('.igb-root, .igb-ov, .igb-lifted-top')) continue;
         // climb to the child of the lowest common ancestor of `e` and the video
         let o = e, depth = 0;
         while (o.parentElement && !o.parentElement.contains(v)) o = o.parentElement;
         let a = o.parentElement;
         for (let p = v; p && p !== a; p = p.parentElement) depth++;
-        if (!a || depth > 12) continue;                // something unrelated (header, dialog)
+        if (!a || (depth > 12 && !(art && art.contains(a)))) continue; // something unrelated (page header, dialog)
         const or = o.getBoundingClientRect(), er = e.getBoundingClientRect();
         const r = or.width * or.height ? or : er;
         // must stay within the video's box (with slack), so we never hide captions or action bars
         if (r.top < vr.top - 8 || r.bottom > vr.bottom + 8 || r.left < vr.left - 8 || r.right > vr.right + 8) continue;
-        // A layer with text or links in it (on Reels: the caption, user and Follow, in the same block as
-        // the mute button and the tap-to-pause layer) is sorted piece by piece; an empty one goes whole.
-        if (o.classList.contains('igb-cap') || hasContent(o)) markCap(o, vr);
+        if (isFeed) hideFeedOverlay(o);
+        else if (o.classList.contains('igb-cap') || hasContent(o)) markCap(o, vr);
         else o.classList.add('igb-ov');
       }
     }
@@ -75,18 +143,23 @@
     return t;
   };
   const hasContent = el => !!(textOf(el).trim() || el.matches('a[href], img') || el.querySelector('a[href], img'));
-  // Inside a mixed layer: icon-only buttons (mute, play, tags) and big empty layers are hidden and
-  // click-through like the rest of the overlay; text, links and small buttons with text (caption,
-  // user, Follow, "… more") stay visible and get clicks (igb-hit). The layer itself is click-through.
+  // Inside a mixed layer: icon-only buttons (mute, play, tags), their circular background wrappers,
+  // and big empty layers are hidden and click-through like the rest of the overlay; text, links and
+  // small buttons with text (caption, user, Follow, "… more") stay visible and get clicks (igb-hit).
   function markCap(o, vr) {
     o.classList.add('igb-cap');
     const big = vr.width * vr.height * 0.35;
     for (const el of o.querySelectorAll('*')) {
-      if (el.closest('.igb-ov')) continue;
-      const r = el.getBoundingClientRect(), area = r.width * r.height;
+      if (el.closest('.igb-ov, .igb-lifted-top')) continue;
       if (!hasContent(el)) {
-        if (!el.closest('a[href]') && (el.matches('button, [role="button"]') || area > big)) el.classList.add('igb-ov');
-      } else if (el.matches('a[href], button, [role="button"], [role="link"]') && area < big) el.classList.add('igb-hit');
+        if (el.closest('a[href]')) continue;
+        const ctl = el.closest('button, [role="button"], [role="link"]');
+        if (ctl && ctl !== el && hasContent(ctl)) continue;
+        el.classList.add('igb-ov');
+      } else {
+        const r = el.getBoundingClientRect();
+        if (el.matches('a[href], button, [role="button"], [role="link"]') && r.width * r.height < big) el.classList.add('igb-hit');
+      }
     }
   }
 

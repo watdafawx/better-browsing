@@ -44,6 +44,7 @@
   // Discord shows no preview for instagram.com links; an embed-fixer domain serves the same path with
   // the tags Discord reads (OGInstagram and its kin). The domain is a setting because they come and go.
   const embedHost = () => (IGB.settings.embedHost || 'oginstagram.com').trim().replace(/^https?:\/\//i, '').replace(/\/.*$/, '') || 'oginstagram.com';
+  IGB.postUrl = (code, reel) => `https://www.instagram.com/${reel ? 'reel' : 'p'}/${code}/`;
   IGB.embedUrl = (code, reel) => `https://${embedHost()}/${reel ? 'reel' : 'p'}/${code}/`;
   async function copyText(text) {
     try { await navigator.clipboard.writeText(text); return; } catch {}
@@ -53,8 +54,19 @@
     ta.remove();
     if (!ok) throw new Error('clipboard blocked');
   }
+  const copyLinkButton = post => h('button', {
+    class: 'igb-tool igb-copy-btn', type: 'button', title: 'Copy Instagram link', 'aria-label': 'Copy Instagram link',
+    onclick: async e => {
+      e.preventDefault(); e.stopPropagation();
+      const code = post.code();
+      if (!code) return;
+      const url = IGB.postUrl(code, post.reel);
+      try { await copyText(url); IGB.toast?.('Copied ' + url); }
+      catch (err) { IGB.toast?.('Could not copy: ' + url); }
+    }
+  }, IGB.icon('copy'));
   const embedButton = post => h('button', {
-    class: 'igb-tool igb-embed-btn', title: 'Copy link for Discord (shows the post or video in the chat)', 'aria-label': 'Copy link for Discord',
+    class: 'igb-tool igb-embed-btn', type: 'button', title: 'Copy link for Discord (shows the post or video in the chat)', 'aria-label': 'Copy link for Discord',
     onclick: async e => {
       e.preventDefault(); e.stopPropagation();
       const code = post.code();
@@ -81,6 +93,7 @@
       s.downloadTools ? tool('igb-dl', 'Download (Alt+S)', 'download', run((d, i) => IGB.downloadItems(d, [i]))) : '',
       s.downloadTools && multi ? tool('igb-dl-all', 'Download all in this post', 'downloadAll', run(d => IGB.downloadItems(d, d.items.map((_, i) => i)))) : '',
       s.downloadTools ? tool('igb-open', 'Open in a new tab', 'open', run(openItem)) : '',
+      (s.downloadTools || s.embedLink) && post ? copyLinkButton(post) : '',
       s.embedLink && post ? embedButton(post) : '',
       s.notInterested && post && IGB.notInterestedButton ? IGB.notInterestedButton(post.code, post.art) : '',
       post?.reelsTab && IGB.autoScrollButton ? IGB.autoScrollButton() : ''
@@ -102,39 +115,98 @@
     return IGB.getPostById(id);
   }
   const isMedia = e => (e.tagName === 'IMG' || e.tagName === 'VIDEO') && e.getBoundingClientRect().width > 200;
-  function contextAt(x, y) {
-    const els = document.elementsFromPoint(x, y);
-    const media = els.find(isMedia);
+  // If a post modal is open on top of the page (e.g. opened from feed or chat), scope everything
+  // to that topmost modal so background feed posts never steal the buttons or confuse Copy Link.
+  function activeMediaDialog() {
+    const mid = document.elementsFromPoint(innerWidth / 2, innerHeight / 2)
+      .find(e => e.matches?.('[role="dialog"]') && !e.closest('.igb-root') && [...e.querySelectorAll('img, video')].some(isMedia));
+    if (mid) return mid;
+    const dlgs = [...document.querySelectorAll('[role="dialog"]')].filter(d => {
+      if (d.closest('.igb-root')) return false;
+      const r = d.getBoundingClientRect();
+      return r.width > 400 && r.height > 200 && r.bottom > 0 && r.top < innerHeight && [...d.querySelectorAll('img, video')].some(isMedia);
+    });
+    return dlgs.length ? dlgs[dlgs.length - 1] : null;
+  }
+  // Find the visible modal card (media + comments) inside a [role="dialog"] so the buttons sit
+  // cleanly outside the modal instead of on top of the comments column.
+  function modalCard(dlg, media) {
+    const art = media.closest('article');
+    if (art && dlg.contains(art)) {
+      const ar = art.getBoundingClientRect();
+      if (ar.width > 0 && ar.width < innerWidth - 20) return art;
+    }
+    let card = null;
+    for (let p = media.parentElement; p && p !== dlg.parentElement; p = p.parentElement) {
+      const pr = p.getBoundingClientRect();
+      if (pr.width > 0 && pr.width < innerWidth - 20 && pr.height > 0 && pr.height < innerHeight - 10) card = p;
+    }
+    return card;
+  }
+  function buildContext(media) {
     if (!media || media.closest('.igb-root')) return null;
     if (media.closest('a[href]') && !media.closest('article, [role="dialog"]')) return null; // grid tile: lightbox has buttons
+    const dlg = media.closest('[role="dialog"]');
     const art = media.closest('article');
-    if (art) {
-      const code = IGB.articleCode(art);
-      return code && { key: code, media, art, get: () => IGB.getPost(code), idx: () => IGB.activeSlide(art), multi: !!art.querySelector('[aria-current="step"]'), post: { code: () => code, art: () => art, reel: !!art.querySelector('video') && !art.querySelector('[aria-current="step"]') } };
+    if (dlg) {
+      const scope = art && dlg.contains(art) ? art : dlg;
+      const code = (art && IGB.articleCode(art)) || IGB.articleCode(dlg) || IGB.codeOf(location.pathname);
+      if (!code) return null;
+      const reel = (!!scope.querySelector('video') && !scope.querySelector('[aria-current="step"]')) || /^\/reels?\//.test(location.pathname);
+      return {
+        key: 'dlg:' + code, media, art: null, dlg,
+        get: () => IGB.getPost(code),
+        idx: () => IGB.activeSlide(scope),
+        multi: !!scope.querySelector('[aria-current="step"]'),
+        post: { code: () => (art && IGB.articleCode(art)) || IGB.articleCode(dlg) || IGB.codeOf(location.pathname) || code, reel }
+      };
     }
-    if (onStory()) return { key: 'story:' + (storyId() || ''), media, get: storyPost, idx: () => 0, multi: false };
+    if (art) {
+      const code = IGB.articleCode(art) || IGB.codeOf(location.pathname);
+      return code && {
+        key: code, media, art, dlg: null,
+        get: () => IGB.getPost(code),
+        idx: () => IGB.activeSlide(art),
+        multi: !!art.querySelector('[aria-current="step"]'),
+        post: { code: () => code, art: () => art, reel: !!art.querySelector('video') && !art.querySelector('[aria-current="step"]') }
+      };
+    }
+    if (onStory()) return { key: 'story:' + (storyId() || ''), media, dlg: null, get: storyPost, idx: () => 0, multi: false };
     const code = IGB.codeOf(location.pathname);
-    const scope = media.closest('[role="dialog"], main') || document.body;
+    const scope = media.closest('main') || document.body;
     // Reels tab: the URL follows the reel on screen
     const reel = /^\/reels?\//.test(location.pathname);
-    if (code) return { key: code, media, get: () => IGB.getPost(code), idx: () => IGB.activeSlide(scope), multi: !!scope.querySelector('[aria-current="step"]'), post: { code: () => IGB.codeOf(location.pathname) || code, reel, reelsTab: location.pathname.startsWith('/reels/') } };
+    if (code) return {
+      key: code, media, dlg: null,
+      get: () => IGB.getPost(code),
+      idx: () => IGB.activeSlide(scope),
+      multi: !!scope.querySelector('[aria-current="step"]'),
+      post: { code: () => IGB.codeOf(location.pathname) || code, reel, reelsTab: location.pathname.startsWith('/reels/') }
+    };
     return null;
+  }
+  function contextAt(x, y) {
+    const dlg = activeMediaDialog();
+    const els = document.elementsFromPoint(x, y);
+    const media = els.find(e => isMedia(e) && (!dlg || dlg.contains(e)));
+    return buildContext(media);
   }
 
   // With the mouse on no post: the post (or reel, or story) in the middle of the window
   function centerContext() {
+    const dlg = activeMediaDialog();
+    const root = dlg || document;
     const mid = innerHeight / 2;
     const dist = r => (r.top <= mid && r.bottom >= mid ? 0 : Math.min(Math.abs(r.top - mid), Math.abs(r.bottom - mid)));
     let best = null, bd = Infinity;
-    for (const m of document.querySelectorAll('img, video')) {
+    for (const m of root.querySelectorAll('img, video')) {
       if (!isMedia(m) || m.closest('.igb-root')) continue;
       const r = m.getBoundingClientRect();
       if (r.bottom < 60 || r.top > innerHeight - 60 || r.right < 0 || r.left > innerWidth) continue;
       const d = dist(r);
-      if (d < bd) { bd = d; best = r; }
+      if (d < bd) { bd = d; best = m; }
     }
-    if (!best) return null;
-    return contextAt(Math.min(Math.max(best.left + best.width / 2, 1), innerWidth - 1), Math.min(Math.max(mid, best.top + 5, 1), best.bottom - 5, innerHeight - 1));
+    return buildContext(best);
   }
 
   // One floating bar beside the post under the mouse, or else the one in the middle of the window
@@ -149,15 +221,16 @@
     // the slide's snap animation to finish before placing them again
     if (held || IGB.dragging() || Date.now() < settleAt) return;
     if (!anyTools() || document.documentElement.hasAttribute('data-igb-lb')) return hide();
+    const openDlg = activeMediaDialog();
     // Mouse on the column: leave it where it is, but redraw it after a settings change (the
-    // auto-scroll switch) and drop it after a page change
-    if (bar && cur && cur.path === location.pathname && bar.contains(document.elementFromPoint(mx, my))) {
+    // auto-scroll switch) and drop it after a page or modal change
+    if (bar && cur && cur.path === location.pathname && cur.dlg === openDlg && bar.contains(document.elementFromPoint(mx, my))) {
       if (dirty) { dirty = false; bar.replaceChildren(...buttons(cur.get, cur.idx, cur.multi, cur.post)); }
       return;
     }
     let c = mx >= 0 ? contextAt(mx, my) : null;
     // The bar sits just outside the media's right edge: keep it while the mouse crosses the gap
-    if (!c && cur?.media.isConnected && cur.path === location.pathname) {
+    if (!c && !openDlg && cur?.media.isConnected && cur.path === location.pathname) {
       const r = cur.media.getBoundingClientRect();
       if (mx >= r.left && mx <= r.right + GAP + 40 && my >= r.top && my <= r.bottom) c = cur;
     }
@@ -171,20 +244,30 @@
     }
     cur = c;
     c.path = location.pathname;
-    // A column beside the media's top-right corner, off the picture; inside the edge only if
-    // there's no room on the right (media running to the window edge). On a carousel the slide
-    // moves during a swipe; the post around it stays put, so take the edge from there.
+    // A column beside the post card's top-right corner, off the picture and off any comments sidebar.
+    // On a modal or standalone post page (/p/...), anchor outside the whole card (media + comments)
+    // so the buttons never overlap comments or avatars.
     const r = c.media.getBoundingClientRect();
-    // (only when the article is the post card itself — a modal's article also holds the comments)
-    const art = c.multi && c.art;
-    const card = art && !c.media.closest('[role="dialog"]') && Math.abs(art.offsetWidth - c.media.offsetWidth) <= 40;
-    const ar = card && art.getBoundingClientRect();
-    const right = ar && ar.width > 0 ? ar.right : r.right;
+    let boxRect = r;
+    if (c.dlg) {
+      const card = modalCard(c.dlg, c.media);
+      if (card) boxRect = card.getBoundingClientRect();
+    } else if (c.art) {
+      const ar = c.art.getBoundingClientRect();
+      if (ar.width > 0 && ar.right < innerWidth - 10 && ((c.multi && Math.abs(ar.width - r.width) <= 40) || ar.width > r.width + 100)) {
+        boxRect = ar;
+      }
+    }
     bar.hidden = false;
-    bar.classList.toggle('igb-on-dark', onStory());
-    const w = bar.offsetWidth || 36;
-    const x = right + GAP + w <= innerWidth ? right + GAP : right - w - GAP;
-    bar.style.transform = `translate(${Math.round(x)}px, ${Math.round(Math.max(r.top, 0) + GAP)}px)`;
+    bar.classList.toggle('igb-on-dark', onStory() || !!c.dlg);
+    const w = bar.offsetWidth || 40;
+    let x;
+    if (boxRect.right + GAP + w <= innerWidth) x = boxRect.right + GAP;
+    else if (c.dlg && boxRect.left - w - GAP >= 0) x = boxRect.left - w - GAP;
+    else x = r.right - w - GAP;
+    let y = Math.max(boxRect.top, 0) + GAP;
+    if (c.dlg && x > innerWidth - 96 && y < 56) y = 56;
+    bar.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
   }
   function hide() { if (bar) bar.hidden = true; cur = null; }
   const schedule = () => { if (!raf) raf = requestAnimationFrame(place); };

@@ -63,6 +63,29 @@ const feed = `<!doctype html><html><head><title>feed</title>${igScript}<style>bo
   <header><a href="/p/SINGLECCCCC/"><time>3h</time></a></header>
   <img src="https://cdn.example.test/c1_small.jpg" style="width:468px;height:585px;display:block">
 </article>
+<article id="vidov">
+  <a href="/reels/VIDEOBBBBBB/" style="display:block;overflow:hidden;border-radius:4px">
+    <div style="position:relative;width:468px;height:585px">
+      <div style="position:absolute;inset:0"><video src="https://cdn.example.test/feed2.mp4" playsinline style="width:100%;height:100%;display:block;background:#222"></video></div>
+      <div class="ovwrap" style="position:absolute;inset:0">
+        <div class="tophdr" style="position:absolute;top:0;left:0;right:0;height:52px;display:flex;align-items:center;justify-content:space-between;padding:0 12px;background:linear-gradient(rgba(0,0,0,.6),transparent)">
+          <a class="hdruser" href="/krizzitgames/" style="color:#fff">krizzitgames</a>
+          <button type="button" class="hdrfollow">Follow</button>
+          <button type="button" class="hdrmore" aria-label="More"><svg width="16" height="16"><circle cx="8" cy="8" r="2"/></svg></button>
+        </div>
+        <div role="presentation" style="position:absolute;inset:0"></div>
+        <div class="mutecircle" style="position:absolute;right:12px;bottom:14px;width:28px;height:28px;border-radius:50%;background:#333">
+          <span style="position:absolute;width:1px;height:1px;overflow:hidden">Audio is muted</span>
+          <button type="button" aria-label="Toggle audio" style="width:28px;height:28px;background:none;border:0"><svg width="12" height="12"><title>Audio is muted</title><path d="M0 0h12v12z"/></svg></button>
+        </div>
+        <div class="tagcircle" style="position:absolute;left:12px;bottom:14px;width:28px;height:28px;border-radius:50%;background:#333">
+          <a href="/tagged/" style="display:block;width:28px;height:28px"><svg width="12" height="12"><path d="M0 0h12v12z"/></svg></a>
+        </div>
+        <div class="emptycircle" style="position:absolute;right:84px;bottom:14px;width:28px;height:28px;border-radius:50%;background:#333"></div>
+      </div>
+    </div>
+  </a>
+</article>
 </main><div style="height:1500px"></div></body></html>`;
 const explore = `<!doctype html><html><head><title>explore</title>${igScript}</head><body style="margin:0">
 <main style="display:grid;grid-template-columns:repeat(3,240px);gap:4px;padding:20px">
@@ -295,7 +318,7 @@ const photo = await page.locator('#photo img').boundingBox();
 await page.mouse.move(photo.x + 200, photo.y + 200);
 await page.waitForSelector('.igb-tools:not([hidden]) .igb-tool', { timeout: 3000 });
 const toolCount = await page.locator('.igb-tools .igb-tool').count();
-check('hover bar on carousel photo (this / all / open / link / not interested)', toolCount === 5, toolCount);
+check('hover bar on carousel photo (this / all / open / copy / embed / not interested)', toolCount === 6, toolCount);
 let dl = page.waitForEvent('download', { timeout: 5000 });
 await page.locator('.igb-tools .igb-tool').first().click();
 let name = (await dl.catch(() => null))?.suggestedFilename();
@@ -351,6 +374,65 @@ await page.locator('.igb-tools .igb-embed-btn').click().catch(() => {});
 await page.waitForTimeout(400);
 const copied = await page.evaluate(async () => ({ toast: document.querySelector('.igb-toast')?.textContent, clip: await navigator.clipboard.readText().catch(e => 'ERR ' + e.message) }));
 check('link button copies Discord embed link (reel path for a video)', copied.clip === 'https://oginstagram.com/reel/VIDEOBBBBBB/' && /Copied https:\/\/oginstagram\.com\/reel\/VIDEOBBBBBB\//.test(copied.toast || ''), copied);
+await page.locator('.igb-tools .igb-copy-btn').click().catch(() => {});
+await page.waitForTimeout(300);
+const copiedRaw = await page.evaluate(async () => ({ toast: document.querySelector('.igb-toast')?.textContent, clip: await navigator.clipboard.readText().catch(e => 'ERR ' + e.message) }));
+check('copy button copies plain Instagram link (no embed fixer)', copiedRaw.clip === 'https://www.instagram.com/reel/VIDEOBBBBBB/' && /Copied https:\/\/www\.instagram\.com\/reel\/VIDEOBBBBBB\//.test(copiedRaw.toast || ''), copiedRaw);
+
+// ---------- feed video overlays: top header lifted above video, bottom circles hidden ----------
+await page.locator('#vidov video').scrollIntoViewIfNeeded();
+await page.waitForTimeout(800);
+const vidov = await page.evaluate(() => {
+  const v = document.querySelector('#vidov video'), vr = v.getBoundingClientRect();
+  const hdr = document.querySelector('#vidov .tophdr'), hr = hdr.getBoundingClientRect();
+  const usr = document.querySelector('#vidov .hdruser'), ur = usr.getBoundingClientRect();
+  const more = document.querySelector('#vidov .hdrmore');
+  const mc = document.querySelector('#vidov .mutecircle');
+  const tc = document.querySelector('#vidov .tagcircle');
+  const ec = document.querySelector('#vidov .emptycircle');
+  return {
+    lifted: hdr.classList.contains('igb-lifted-top') && hr.bottom <= vr.top + 1 && hr.bottom >= vr.top - 12,
+    hdrVisible: getComputedStyle(hdr).opacity === '1' && getComputedStyle(more).opacity === '1',
+    hdrHit: document.elementFromPoint(ur.left + 4, ur.top + 4) === usr,
+    muteCircleHidden: getComputedStyle(mc).opacity === '0',
+    tagCircleHidden: getComputedStyle(tc).opacity === '0',
+    emptyCircleHidden: getComputedStyle(ec).opacity === '0',
+    cornerIsVideo: document.elementFromPoint(vr.right - 20, vr.bottom - 20) === v,
+  };
+});
+check('feed video: top header lifted above video, still clickable', vidov.lifted && vidov.hdrVisible && vidov.hdrHit, vidov);
+check('feed video: bottom-right circle wrappers hidden, video controls reachable', vidov.muteCircleHidden && vidov.tagCircleHidden && vidov.emptyCircleHidden && vidov.cornerIsVideo, vidov);
+
+// ---------- modal opened over feed (e.g. from chat): buttons outside modal, copies modal post ----------
+await page.evaluate(() => {
+  history.pushState({}, '', '/p/SINGLECCCCC/');
+  const dlg = document.createElement('div');
+  dlg.id = 'igmodal';
+  dlg.setAttribute('role', 'dialog');
+  dlg.style.cssText = 'position:fixed;inset:0;z-index:100;background:rgba(0,0,0,.7);display:flex;align-items:center;justify-content:center';
+  dlg.innerHTML = '<article id="modalcard" style="display:flex;width:960px;height:680px;background:#111">'
+    + '<div style="width:600px;height:680px"><img src="https://cdn.example.test/c1_small.jpg" style="width:600px;height:680px;display:block"></div>'
+    + '<div id="modalcomments" style="width:360px;height:680px;background:#181818;color:#fff;padding:12px">comments sidebar</div>'
+    + '</article>';
+  document.body.append(dlg);
+});
+await page.waitForTimeout(400);
+// Move mouse over the modal's comments sidebar (where old buttons overlapped)
+const mcBox = await page.locator('#modalcomments').boundingBox();
+await page.mouse.move(mcBox.x + 50, mcBox.y + 80);
+await page.waitForTimeout(400);
+const modalBar = await page.evaluate(() => {
+  const b = document.querySelector('.igb-tools');
+  const card = document.getElementById('modalcard').getBoundingClientRect();
+  const br = b?.getBoundingClientRect();
+  return { shown: !!b && !b.hidden, onDark: b?.classList.contains('igb-on-dark'), outsideCard: !!br && br.left >= card.right, br, card: { left: card.left, right: card.right, top: card.top } };
+});
+await page.locator('.igb-tools .igb-embed-btn').click().catch(() => {});
+await page.waitForTimeout(300);
+const modalClip = await page.evaluate(() => navigator.clipboard.readText().catch(() => ''));
+check('modal over feed: buttons sit outside the modal card (off comments)', modalBar.shown && modalBar.onDark && modalBar.outsideCard, modalBar);
+check('modal over feed: copy link copies modal post, not background feed', modalClip === 'https://oginstagram.com/p/SINGLECCCCC/', { modalClip });
+await page.evaluate(() => { document.getElementById('igmodal')?.remove(); history.pushState({}, '', '/'); });
 
 // ---------- not interested ----------
 await page.goto('https://www.instagram.com/');
