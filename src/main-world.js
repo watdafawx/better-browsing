@@ -47,16 +47,29 @@
   const ours = el => !!(el.dataset?.rbeOwn || el.closest?.('.rbe-root'));
   const active = el => { const m = cfgCache.mode; return !!m && m !== 'default' && el instanceof HTMLVideoElement && !ours(el); };
 
+  const getSessionVol = () => {
+    const s = document.documentElement.dataset.bbSessionVol;
+    if (!s) return null;
+    const n = +s;
+    return Number.isFinite(n) && n > 0 && n <= 1 ? n : null;
+  };
+  const setSessionVol = v => {
+    if (Number.isFinite(v) && v > 0 && v <= 1) document.documentElement.dataset.bbSessionVol = String(v);
+  };
+  const wantVol = c => getSessionVol() ?? Math.max(0, Math.min(1, (c.volume || 0) / 100));
+  const wantMuted = c => c.mode === 'muted' || !wantVol(c);
+
   // Videos that had to start muted because the browser blocked audible autoplay; unmute on first interaction.
   const waitingForGesture = new Set();
   const onGesture = e => {
     lastGesture = Date.now();
     lastTarget = e.type === 'keydown' ? (document.activeElement || e.target) : e.target;
     const c = cfg();
-    if (c.mode !== 'volume' || !c.volume) return;
+    const vol = wantVol(c);
+    if (c.mode !== 'volume' || !vol) return;
     for (const v of waitingForGesture) {
       if (!v.isConnected) { waitingForGesture.delete(v); continue; }
-      if (!v.paused && !v.dataset.rbeUserAudio) { setVol(v, c.volume / 100); setMuted(v, false); }
+      if (!v.paused && !v.dataset.rbeUserAudio) { setVol(v, vol); setMuted(v, false); }
       waitingForGesture.delete(v);
     }
   };
@@ -66,10 +79,11 @@
     if (el.dataset.rbeUserAudio) return;
     if (c.mode === 'muted') setMuted(el, true);
     else if (c.mode === 'volume' || c.mode === 'off') {
-      setVol(el, Math.max(0, Math.min(1, (c.volume || 0) / 100)));
+      const vol = wantVol(c);
+      setVol(el, vol);
       // a playing muted video stays muted until it may make sound: unmuting it now would pause it
-      if (c.volume && el.muted && !el.paused && !canSound(el)) { waitingForGesture.add(el); return; }
-      setMuted(el, !c.volume);
+      if (vol && el.muted && !el.paused && !canSound(el)) { waitingForGesture.add(el); return; }
+      setMuted(el, !vol);
     }
   }
 
@@ -142,6 +156,7 @@
       if (closedRoot(v)) trackClosed(v);
       guardStart(v);
     }, true);
+    root.addEventListener('volumechange', e => onVolChange(e), true);
     return root;
   };
   const origPause = P.pause;
@@ -180,20 +195,26 @@
     });
   };
 
-  const wantMuted = c => c.mode === 'muted' || !c.volume;
-  const wantVol = c => Math.max(0, Math.min(1, (c.volume || 0) / 100));
-
   // Stop Reddit from overriding our audio level; accept changes that come from the user's own clicks.
   Object.defineProperty(P, 'muted', {
     configurable: true, enumerable: true,
     get() { return mutedDesc.get.call(this); },
     set(v) {
-      if (active(this) && !this.dataset.rbeUserAudio) {
-        if (!userOn(this)) return;               // ignore page-initiated (un)mute
-        // Only a change that leaves the video away from our level needs protecting from the
-        // safety net below. An unmute that lands on our level must not switch that net off.
-        if (!!v !== wantMuted(cfg())) this.dataset.rbeUserAudio = '1';
-        waitingForGesture.delete(this);
+      if (active(this)) {
+        if (this.hasAttribute('data-bb-vol-write')) {
+          this.dataset.rbeUserAudio = '1';
+          waitingForGesture.delete(this);
+          setMuted(this, v);
+          return;
+        }
+        if (!this.dataset.rbeUserAudio) {
+          if (!userOn(this)) return;               // ignore page-initiated (un)mute
+          // Only a change that leaves the video away from our level needs protecting from the
+          // safety net below. An unmute that lands on our level must not switch that net off.
+          if (!!v !== wantMuted(cfg())) this.dataset.rbeUserAudio = '1';
+          waitingForGesture.delete(this);
+        }
+        this._rbePageWrite = performance.now();
       }
       setMuted(this, v);
     }
@@ -202,9 +223,20 @@
     configurable: true, enumerable: true,
     get() { return volDesc.get.call(this); },
     set(v) {
-      if (active(this) && !this.dataset.rbeUserAudio) {
-        if (!userOn(this)) return;
-        if (Math.abs(v - wantVol(cfg())) > 0.01) this.dataset.rbeUserAudio = '1';
+      if (active(this)) {
+        if (this.hasAttribute('data-bb-vol-write')) {
+          this.dataset.rbeUserAudio = '1';
+          waitingForGesture.delete(this);
+          setVol(this, v);
+          if (v > 0 && cfg().mode !== 'muted') setSessionVol(v);
+          return;
+        }
+        if (!this.dataset.rbeUserAudio) {
+          if (!userOn(this)) return;
+          if (Math.abs(v - wantVol(cfg())) > 0.01) this.dataset.rbeUserAudio = '1';
+        }
+        this._rbePageWrite = performance.now();
+        if (userOn(this) && v > 0 && cfg().mode !== 'muted') setSessionVol(v);
       }
       setVol(this, v);
     }
@@ -220,14 +252,21 @@
     if (!waitingForGesture.has(v)) applyAudio(v, cfg());
   }, true);
   // The browser's own controls change volume/mute without the setters above: a change on this
-  // player that differs from our level is the user's, and sticks.
-  document.addEventListener('volumechange', e => {
+  // player that differs from our level is the user's, and sticks for this page load.
+  const onVolChange = e => {
     const v = e.target, c = cfg();
-    if (!active(v) || v.dataset.rbeUserAudio || isMine(v) || !userOn(v)) return;
-    const want = c.mode === 'muted' ? null : Math.max(0, Math.min(1, (c.volume || 0) / 100));
-    const ours = want === null ? v.muted : v.muted === (want === 0) && Math.abs(v.volume - want) < 0.01;
-    if (!ours) { v.dataset.rbeUserAudio = '1'; waitingForGesture.delete(v); }
-  }, true);
+    if (!active(v) || isMine(v) || !mine.has(v)) return;
+    if (performance.now() - (v._rbePageWrite || 0) < 100) return;
+    if (!v.dataset.rbeUserAudio) {
+      const want = c.mode === 'muted' ? null : wantVol(c);
+      const isOurs = want === null ? v.muted : v.muted === (want === 0) && Math.abs(v.volume - want) < 0.01;
+      if (isOurs) return;
+      v.dataset.rbeUserAudio = '1';
+      waitingForGesture.delete(v);
+    }
+    if (!v.muted && v.volume > 0 && c.mode !== 'muted') setSessionVol(v.volume);
+  };
+  document.addEventListener('volumechange', onVolChange, true);
 
   // Safety net: a playing video that is muted (or silent, e.g. volume left at 0) though the user
   // never changed its audio gets our level back. Only where the browser would let it make sound:
@@ -236,8 +275,8 @@
   document.addEventListener('play', e => { if (active(e.target)) played.add(e.target); }, true);
   setInterval(() => {
     const c = cfg();
-    const audio = c.mode === 'volume' && c.volume && !document.hidden;
     const want = wantVol(c);
+    const audio = c.mode === 'volume' && want && !document.hidden;
     for (const v of played) {
       if (!v.isConnected) { played.delete(v); continue; }
       if (v.paused) continue;

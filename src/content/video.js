@@ -157,7 +157,20 @@
     root.querySelectorAll('shreddit-player, shreddit-player-2, shreddit-media-player, media-player, shreddit-async-loader, shreddit-embed').forEach(h => h.shadowRoot && scan(h.shadowRoot, depth + 1));
   }
 
+  const getSessionVol = () => {
+    const s = document.documentElement.dataset.bbSessionVol;
+    if (!s) return null;
+    const n = +s;
+    return Number.isFinite(n) && n > 0 && n <= 1 ? n : null;
+  };
+  const setSessionVol = v => {
+    if (Number.isFinite(v) && v > 0 && v <= 1) document.documentElement.dataset.bbSessionVol = String(v);
+  };
+  let lastSettingVol = null;
+
   function publish(s) {
+    if (lastSettingVol !== null && s.videoVolume !== lastSettingVol) delete document.documentElement.dataset.bbSessionVol;
+    lastSettingVol = s.videoVolume;
     // `off`: videoPauseOffscreen, for main-world.js's hold on play() calls made out of view
     document.documentElement.dataset.rbeVideo = JSON.stringify({ mode: s.videoMode, volume: +s.videoVolume || 0, off: !!s.videoPauseOffscreen, loop: !!s.videoLoop });
     for (const v of known) if (v.isConnected) syncLoop(v);
@@ -263,7 +276,8 @@
         setAudio(v, { muted: true });
         const back = () => {
           ['pointerdown', 'keydown'].forEach(t => removeEventListener(t, back, true));
-          if (v.isConnected && v.muted && !v.dataset.rbeUserAudio) setAudio(v, { muted: !(+RBE.settings.videoVolume) || RBE.settings.videoMode === 'muted' });
+          const vol = getSessionVol() ?? Math.max(0, Math.min(1, (+RBE.settings.videoVolume || 0) / 100));
+          if (v.isConnected && v.muted && !v.dataset.rbeUserAudio) setAudio(v, { muted: !vol || RBE.settings.videoMode === 'muted', volume: vol });
         };
         ['pointerdown', 'keydown'].forEach(t => addEventListener(t, back, true));
         return v.play().catch(() => {});
@@ -289,11 +303,15 @@
     v.loop = !!s.videoLoop;
     v.dataset.rbeOwn = '1';
     ownControls(v);
-    const vol = Math.max(0, Math.min(1, (+s.videoVolume || 0) / 100));
+    const vol = getSessionVol() ?? Math.max(0, Math.min(1, (+s.videoVolume || 0) / 100));
     if (s.videoMode === 'muted') setAudio(v, { muted: true });
     else if (s.videoMode === 'volume' || s.videoMode === 'off') setAudio(v, { muted: vol === 0, volume: vol });
     const wantsPlay = autoplay && s.videoMode !== 'off';
-    v.addEventListener('volumechange', () => { if (!isMineAudio(v) && gesture()) v.dataset.rbeUserAudio = '1'; });
+    v.addEventListener('volumechange', () => {
+      if (isMineAudio(v)) return;
+      v.dataset.rbeUserAudio = '1';
+      if (!v.muted && v.volume > 0 && RBE.settings.videoMode !== 'muted') setSessionVol(v.volume);
+    });
     if (wantsPlay) {
       v.dataset.rbeWantPlay = '1'; // hls.js retries play once the stream is ready
       // Out of view (strip neighbours, lower in the viewer): don't start; the observer starts it when it shows.

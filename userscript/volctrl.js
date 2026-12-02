@@ -22,11 +22,15 @@
   function setVol(v, vol, muted) {
     const clamped = Math.max(0, Math.min(1, Number.isFinite(vol) ? vol : 0));
     const m = !!muted || clamped === 0;
-    if (!m && clamped > 0) lastVol.set(v, clamped);
+    if (!m && clamped > 0) {
+      lastVol.set(v, clamped);
+      try { document.documentElement.dataset.bbSessionVol = String(clamped); } catch {}
+    }
     try {
       v.dataset.rbeUserAudio = '1';
       v.dataset.igbUserAudio = '1';
       v.dataset.pinUserAudio = '1';
+      v.dataset.xbbUserAudio = '1';
       v.dataset.xbbUserAudioSrc = v.currentSrc || v.src || '1';
     } catch {}
     v.setAttribute('data-bb-vol-write', '1');

@@ -18,7 +18,20 @@
   const autoScroll = () => IGB.settings.reelsAutoScroll && onReels();
   const visible = new Set();   // videos currently on screen; only those need work
 
+  const getSessionVol = () => {
+    const s = root.dataset.bbSessionVol;
+    if (!s) return null;
+    const n = +s;
+    return Number.isFinite(n) && n > 0 && n <= 1 ? n : null;
+  };
+  const setSessionVol = v => {
+    if (Number.isFinite(v) && v > 0 && v <= 1) root.dataset.bbSessionVol = String(v);
+  };
+  let lastSettingVol = null;
+
   function publish(s = IGB.settings) {
+    if (lastSettingVol !== null && s.videoVolume !== lastSettingVol) delete root.dataset.bbSessionVol;
+    lastSettingVol = s.videoVolume;
     root.dataset.igbVideo = JSON.stringify({ mode: s.videoMode, volume: +s.videoVolume || 0, loop: !!s.videoLoop, autoScroll: !!autoScroll() });
   }
   function syncLoop(v) {
@@ -298,21 +311,37 @@
   });
 
   // For videos we create ourselves (lightbox)
+  const mine = new WeakMap();
+  const noteAudio = v => mine.set(v, [v.muted, v.volume]);
+  const isMineAudio = v => { const m = mine.get(v); return !!m && m[0] === v.muted && Math.abs(m[1] - v.volume) < 0.01; };
+  const setAudio = (v, { muted = v.muted, volume = v.volume } = {}) => {
+    if (volume !== v.volume) v.volume = volume;
+    if (muted !== v.muted) v.muted = muted;
+    noteAudio(v);
+  };
   IGB.setupOwnVideo = function (v) {
     const s = IGB.settings;
     v.playsInline = true;
     v.controls = true;
     v.loop = !!s.videoLoop;
-    const vol = Math.max(0, Math.min(1, (+s.videoVolume || 0) / 100));
-    if (s.videoMode === 'muted') v.muted = true;
-    else if (s.videoMode !== 'default') { v.volume = vol; v.muted = vol === 0; }
+    const vol = getSessionVol() ?? Math.max(0, Math.min(1, (+s.videoVolume || 0) / 100));
+    if (s.videoMode === 'muted') setAudio(v, { muted: true });
+    else if (s.videoMode !== 'default') setAudio(v, { volume: vol, muted: vol === 0 });
+    v.addEventListener('volumechange', () => {
+      if (isMineAudio(v)) return;
+      v.dataset.igbUserAudio = '1';
+      if (!v.muted && v.volume > 0 && IGB.settings.videoMode !== 'muted') setSessionVol(v.volume);
+    });
     if (s.videoMode === 'off') return;
     v.play().catch(err => {
       if (err?.name !== 'NotAllowedError') return;   // e.g. load error: nothing to do with sound
       // Browser blocks sound before the first click on the page: start muted, unmute on the first click
-      v.muted = true;
+      setAudio(v, { muted: true });
       v.play().catch(() => {});
-      addEventListener('pointerdown', () => { if (v.isConnected && vol) v.muted = false; }, { once: true, capture: true });
+      addEventListener('pointerdown', () => {
+        const curVol = getSessionVol() ?? Math.max(0, Math.min(1, (+IGB.settings.videoVolume || 0) / 100));
+        if (v.isConnected && !v.dataset.igbUserAudio && curVol) setAudio(v, { muted: false, volume: curVol });
+      }, { once: true, capture: true });
     });
   };
   IGB.destroyVideos = el => el.querySelectorAll('video').forEach(v => { v.pause(); v.removeAttribute('src'); v.load(); });

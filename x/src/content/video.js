@@ -139,7 +139,8 @@
     const s = XBB.settings;
     // If main-world.js didn't inject (strict CSP without a nonce), apply audio from here too.
     if (!(window.wrappedJSObject || window).__xbbMainWorld && s.videoMode === 'volume') {
-      const vol = Math.max(0, Math.min(1, (+s.videoVolume || 0) / 100));
+      const sv = +root.dataset.bbSessionVol;
+      const vol = Number.isFinite(sv) && sv > 0 && sv <= 1 ? sv : Math.max(0, Math.min(1, (+s.videoVolume || 0) / 100));
       v.volume = vol;
       v.muted = vol === 0;
     }
@@ -360,7 +361,10 @@
     schedule(120);                       // evaluate once scroll pauses/throttles; never force layout mid-scroll
   }, { passive: true, capture: true });
   document.addEventListener('visibilitychange', () => { if (document.hidden) pauseAway(); else resumeAway(); });
+  let lastSettingVol = null;
   XBB.onSettings(s => {
+    if (lastSettingVol !== null && s.videoVolume !== lastSettingVol) delete root.dataset.bbSessionVol;
+    lastSettingVol = s.videoVolume;
     root.dataset.xbbVideo = JSON.stringify({ mode: s.videoMode, volume: +s.videoVolume || 0, one: !!s.videoOneAtATime, loop: !!s.videoLoop });
     root.classList.toggle('xbb-native', !!s.nativeControls);
     root.classList.toggle('xbb-light', !!s.lighterPage);

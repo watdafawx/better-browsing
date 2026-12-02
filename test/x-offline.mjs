@@ -162,13 +162,24 @@ const click = async (page, sel) => { const b = await page.locator(sel).boundingB
   st = await vids(page);
   check('scrolled back: exactly one video plays again', playing(st).split(',').filter(Boolean).length === 1 && !playing(st).includes('v3'), st);
 
-  // sound: the user changes the volume with the controls on one video; the next one follows
+  // sound: the user changes the volume with the controls on one video; dragging again updates it, and the next one follows
   await page.evaluate(() => { const v = document.getElementById('v2'), f = document.createElement('iframe'); document.body.append(f);
-    Object.getOwnPropertyDescriptor(f.contentWindow.HTMLMediaElement.prototype, 'volume').set.call(v, 0.8); f.remove(); });
+    Object.getOwnPropertyDescriptor(f.contentWindow.HTMLMediaElement.prototype, 'volume').set.call(v, 0.8);
+    Object.getOwnPropertyDescriptor(f.contentWindow.HTMLMediaElement.prototype, 'volume').set.call(v, 0.65); f.remove(); });
+  await page.waitForTimeout(100);
+  const sessVol = await page.evaluate(() => document.documentElement.dataset.bbSessionVol || null);
+  check('manual volume drag updates session volume across consecutive drags', Math.abs(+sessVol - 0.65) < 0.01, sessVol);
   await page.mouse.move(700, 400); await page.mouse.down(); await page.mouse.up();   // gesture on the page
   // page's own mute write is ignored
   const mw = await page.evaluate(() => { const v = document.getElementById('v1'); v.muted = true; v.volume = 0.1; return { muted: v.muted, volume: +v.volume.toFixed(2) }; });
   check('page mute/volume writes ignored while native controls are on', mw.muted === false && mw.volume === 0.4 || mw.muted === false, mw);
+  // reload resets session volume back to settings (40%)
+  await page.reload();
+  await page.waitForTimeout(1400);
+  const afterReload = await page.evaluate(() => ({ sess: document.documentElement.dataset.bbSessionVol || null }));
+  const stReload = await vids(page);
+  const pvReload = stReload.find(v => v.playing);
+  check('reload resets manual volume back to settings', afterReload.sess === null && pvReload && pvReload.volume === 0.4, { afterReload, pvReload });
   await ctx.close();
 }
 

@@ -247,8 +247,23 @@ await page.evaluate(() => { const v = document.querySelector('#vid video'), f = 
   Object.getOwnPropertyDescriptor(f.contentWindow.HTMLMediaElement.prototype, 'volume').set.call(v, 0.9); f.remove(); });
 await page.evaluate(() => new Promise(r => setTimeout(r, 300)));
 await page.evaluate(() => { const v = document.querySelector('#vid video'); v.muted = true; });
-const userVol = await page.evaluate(() => { const v = document.querySelector('#vid video'); return { volume: v.volume, muted: v.muted, user: v.dataset.igbUserAudio || null }; });
-check('user volume from browser controls kept, page mute still ignored', Math.abs(userVol.volume - 0.9) < 0.01 && userVol.muted === false && userVol.user === '1', userVol);
+const userVol = await page.evaluate(() => { const v = document.querySelector('#vid video'); return { volume: v.volume, muted: v.muted, user: v.dataset.igbUserAudio || null, sess: document.documentElement.dataset.bbSessionVol || null }; });
+check('user volume from browser controls kept, page mute still ignored', Math.abs(userVol.volume - 0.9) < 0.01 && userVol.muted === false && userVol.user === '1' && Math.abs(+userVol.sess - 0.9) < 0.01, userVol);
+// a second manual drag updates the session volume, and a new video on the same page inherits it (until reload)
+await page.evaluate(() => { const v = document.querySelector('#vid video'), f = document.createElement('iframe'); document.body.append(f);
+  Object.getOwnPropertyDescriptor(f.contentWindow.HTMLMediaElement.prototype, 'volume').set.call(v, 0.72); f.remove(); });
+await page.evaluate(() => new Promise(r => setTimeout(r, 150)));
+const nextVol = await page.evaluate(() => {
+  const v2 = document.createElement('video');
+  v2.style.cssText = 'width:320px;height:320px';
+  document.querySelector('#vid').append(v2);
+  v2.muted = true;
+  v2.play().catch(() => {});
+  const out = { volume: v2.volume, muted: v2.muted, sess: document.documentElement.dataset.bbSessionVol || null };
+  v2.remove();
+  return out;
+});
+check('subsequent video inherits updated manual session volume until reload', Math.abs(nextVol.volume - 0.72) < 0.01 && nextVol.muted === false && Math.abs(+nextVol.sess - 0.72) < 0.01, nextVol);
 
 // ---------- feed photo → lightbox at the active carousel slide ----------
 const pb = await page.locator('#photo img').boundingBox();

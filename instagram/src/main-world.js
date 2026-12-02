@@ -59,16 +59,28 @@
     return !!m && m !== 'default' && el instanceof HTMLVideoElement && !ours(el) && !tile(el);
   };
 
+  const getSessionVol = () => {
+    const s = root.dataset.bbSessionVol;
+    if (!s) return null;
+    const n = +s;
+    return Number.isFinite(n) && n > 0 && n <= 1 ? n : null;
+  };
+  const setSessionVol = v => {
+    if (Number.isFinite(v) && v > 0 && v <= 1) root.dataset.bbSessionVol = String(v);
+  };
+  const level = () => getSessionVol() ?? Math.max(0, Math.min(1, (cfg.volume || 0) / 100));
+
   // Videos that had to start muted because the browser blocked audible autoplay; unmute on first interaction.
   const waiting = new Set();
   const onGesture = e => {
     lastGesture = Date.now();
     lastTarget = e.type === 'keydown' ? (document.activeElement || e.target) : e.target;
-    if (cfg.mode !== 'volume' || !cfg.volume || !activated()) return;
+    const vol = level();
+    if (cfg.mode !== 'volume' || !vol || !activated()) return;
     for (const v of waiting) {
       if (!v.isConnected) { waiting.delete(v); continue; }
       if (v.paused) continue;   // the playing handler unmutes it when it starts again
-      if (!v.dataset.igbUserAudio) { setVol(v, cfg.volume / 100); setMuted(v, false); }
+      if (!v.dataset.igbUserAudio) { setVol(v, vol); setMuted(v, false); }
       waiting.delete(v);
     }
   };
@@ -78,10 +90,11 @@
     if (el.dataset.igbUserAudio) return;
     if (cfg.mode === 'muted') setMuted(el, true);
     else if (cfg.mode === 'volume' || cfg.mode === 'off') {
-      setVol(el, Math.max(0, Math.min(1, (cfg.volume || 0) / 100)));
+      const vol = level();
+      setVol(el, vol);
       // a playing muted video stays muted until it may make sound: unmuting it now would pause it
-      if (cfg.volume && el.muted && !el.paused && !canSound(el)) { waiting.add(el); return; }
-      setMuted(el, !cfg.volume);
+      if (vol && el.muted && !el.paused && !canSound(el)) { waiting.add(el); return; }
+      setMuted(el, !vol);
     }
   }
 
@@ -127,6 +140,7 @@
     if (!active(el)) return true;
     if (el.hasAttribute('data-bb-vol-write')) { el.dataset.igbUserAudio = '1'; waiting.delete(el); return true; }
     if (nativeOn() || !userOn(el)) return false;
+    el._igbPageWrite = performance.now();
     el.dataset.igbUserAudio = '1';
     waiting.delete(el);
     return true;
@@ -139,7 +153,12 @@
   Object.defineProperty(P, 'volume', {
     configurable: true, enumerable: true,
     get() { return volDesc.get.call(this); },
-    set(v) { if (userWrite(this)) setVol(this, v); }
+    set(v) {
+      if (userWrite(this)) {
+        setVol(this, v);
+        if (active(this) && v > 0 && cfg.mode !== 'muted') setSessionVol(v);
+      }
+    }
   });
   // The autoplay attribute bypasses play(); neuter it when autoplay is off.
   Object.defineProperty(P, 'autoplay', {
@@ -173,22 +192,29 @@
   // muted it gets our level back. Only where the browser would let it make sound: unmuting before
   // that makes the browser pause the video.
   setInterval(() => {
-    if (cfg.mode !== 'volume' || !cfg.volume || document.hidden) return;
+    const vol = level();
+    if (cfg.mode !== 'volume' || !vol || document.hidden) return;
     for (const v of document.querySelectorAll('video')) {
       if (v.paused || !v.muted || v.dataset.igbUserAudio || !active(v) || !canSound(v)) continue;
       waiting.delete(v);
-      setVol(v, cfg.volume / 100);
+      setVol(v, vol);
       setMuted(v, false);
     }
   }, 600);
   // The browser's own controls change volume/mute without going through the setters above.
-  // A change on this player that differs from our level is the user's: keep it from then on.
+  // A change on this player that differs from our level is the user's: keep it for this page load.
   document.addEventListener('volumechange', e => {
     const v = e.target;
-    if (!active(v) || v.dataset.igbUserAudio || isMine(v) || !userOn(v)) return;
-    const want = cfg.mode === 'muted' ? null : Math.max(0, Math.min(1, (cfg.volume || 0) / 100));
-    const ours = want === null ? v.muted : v.muted === (want === 0) && Math.abs(v.volume - want) < 0.01;
-    if (!ours) { v.dataset.igbUserAudio = '1'; waiting.delete(v); }
+    if (!active(v) || isMine(v) || !mine.has(v)) return;
+    if (performance.now() - (v._igbPageWrite || 0) < 100) return;
+    if (!v.dataset.igbUserAudio) {
+      const want = cfg.mode === 'muted' ? null : level();
+      const isOurs = want === null ? v.muted : v.muted === (want === 0) && Math.abs(v.volume - want) < 0.01;
+      if (isOurs) return;
+      v.dataset.igbUserAudio = '1';
+      waiting.delete(v);
+    }
+    if (!v.muted && v.volume > 0 && cfg.mode !== 'muted') setSessionVol(v.volume);
   }, true);
 
   // Page-world bridge for Instagram Relay GraphQL auth tokens (fb_dtsg, lsd).

@@ -131,7 +131,20 @@
     }
   }
 
+  const getSessionVol = () => {
+    const s = document.documentElement.dataset.bbSessionVol;
+    if (!s) return null;
+    const n = +s;
+    return Number.isFinite(n) && n > 0 && n <= 1 ? n : null;
+  };
+  const setSessionVol = v => {
+    if (Number.isFinite(v) && v > 0 && v <= 1) document.documentElement.dataset.bbSessionVol = String(v);
+  };
+  let lastSettingVol = null;
+
   function publish(s) {
+    if (lastSettingVol !== null && s.videoVolume !== lastSettingVol) delete document.documentElement.dataset.bbSessionVol;
+    lastSettingVol = s.videoVolume;
     document.documentElement.dataset.pinVideo = JSON.stringify({ mode: s.videoMode, volume: +s.videoVolume || 0, feed: s.feedSound === true, loop: !!s.videoLoop });
     document.documentElement.classList.toggle('pin-native', s.nativeControls !== false);
     for (const v of known) if (v.isConnected) syncLoop(v);
@@ -145,16 +158,26 @@
     const t0 = performance.now(); scan(); PIN.count('video-interval', performance.now() - t0);
   }, 5000);
 
+  const mine = new WeakMap();
+  const noteAudio = v => mine.set(v, [v.muted, v.volume]);
+  const isMineAudio = v => { const m = mine.get(v); return !!m && m[0] === v.muted && Math.abs(m[1] - v.volume) < 0.01; };
+  const setAudio = (v, { muted = v.muted, volume = v.volume } = {}) => {
+    if (volume !== v.volume) v.volume = volume;
+    if (muted !== v.muted) v.muted = muted;
+    noteAudio(v);
+  };
+
   // play() that only falls back to muted when the browser really blocked audible autoplay.
   PIN.tryPlay = function (v) {
     return v.play().catch(err => {
       if (err && err.name === 'NotAllowedError' && !v.muted) {
-        v.muted = true;
+        setAudio(v, { muted: true });
         v.dataset.pinSoundBlocked = '1';
         const back = () => {
           ['pointerdown', 'keydown'].forEach(t => removeEventListener(t, back, true));
           if (!v.isConnected || !v.muted || v.dataset.pinUserAudio) return;
-          v.muted = !(+PIN.settings.videoVolume) || PIN.settings.videoMode === 'muted';
+          const vol = getSessionVol() ?? Math.max(0, Math.min(1, (+PIN.settings.videoVolume || 0) / 100));
+          setAudio(v, { muted: !vol || PIN.settings.videoMode === 'muted', volume: vol });
           delete v.dataset.pinSoundBlocked;
         };
         ['pointerdown', 'keydown'].forEach(t => addEventListener(t, back, true));
@@ -171,9 +194,14 @@
     v.dataset.pinOwn = '1';
     const on = s.nativeControls !== false;
     v.controls = on;
-    const vol = Math.max(0, Math.min(1, (+s.videoVolume || 0) / 100));
-    if (s.videoMode === 'muted') v.muted = true;
-    else if (s.videoMode !== 'default') { v.volume = vol; v.muted = vol === 0; }
+    const vol = getSessionVol() ?? Math.max(0, Math.min(1, (+s.videoVolume || 0) / 100));
+    if (s.videoMode === 'muted') setAudio(v, { muted: true });
+    else if (s.videoMode !== 'default') setAudio(v, { volume: vol, muted: vol === 0 });
+    v.addEventListener('volumechange', () => {
+      if (isMineAudio(v)) return;
+      v.dataset.pinUserAudio = '1';
+      if (!v.muted && v.volume > 0 && PIN.settings.videoMode !== 'muted') setSessionVol(v.volume);
+    });
     // Clicking the picture plays or pauses, even with the browser's own controls: with autoplay off the viewer
     // opens paused, and clicking the video (not its control bar) is what people try. A video the browser forced
     // to start muted unmutes on that first click instead of pausing.

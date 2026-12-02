@@ -13,8 +13,11 @@
   const volDesc = Object.getOwnPropertyDescriptor(P, 'volume');
   const autoDesc = Object.getOwnPropertyDescriptor(P, 'autoplay');
   const loopDesc = Object.getOwnPropertyDescriptor(P, 'loop');
-  const setMuted = (el, v) => mutedDesc.set.call(el, v);
-  const setVol = (el, v) => volDesc.set.call(el, v);
+  const mine = new WeakMap();
+  const note = el => mine.set(el, [mutedDesc.get.call(el), volDesc.get.call(el)]);
+  const isMine = el => { const m = mine.get(el); return !!m && m[0] === el.muted && Math.abs(m[1] - el.volume) < 0.01; };
+  const setMuted = (el, v) => { mutedDesc.set.call(el, v); note(el); };
+  const setVol = (el, v) => { volDesc.set.call(el, v); note(el); };
 
   let lastGesture = 0, lastTarget = null;
   const gesture = () => Date.now() - lastGesture < 1200;
@@ -44,14 +47,26 @@
     return true;
   };
 
+  const getSessionVol = () => {
+    const s = root.dataset.bbSessionVol;
+    if (!s) return null;
+    const n = +s;
+    return Number.isFinite(n) && n > 0 && n <= 1 ? n : null;
+  };
+  const setSessionVol = v => {
+    if (Number.isFinite(v) && v > 0 && v <= 1) root.dataset.bbSessionVol = String(v);
+  };
+  const level = () => getSessionVol() ?? Math.max(0, Math.min(1, (cfg.volume || 0) / 100));
+
   // Videos that had to start muted because the browser blocked audible autoplay; unmute on first interaction.
   const waiting = new Set();
   const onGesture = e => {
     lastGesture = Date.now();
     lastTarget = e.type === 'keydown' ? (document.activeElement || e.target) : e.target;
-    if (cfg.mode !== 'volume' || !cfg.volume) return;
+    const vol = level();
+    if (cfg.mode !== 'volume' || !vol) return;
     for (const v of waiting) {
-      if (v.isConnected && !v.paused && !v.dataset.pinUserAudio) { setVol(v, cfg.volume / 100); setMuted(v, false); }
+      if (v.isConnected && !v.paused && !v.dataset.pinUserAudio) { setVol(v, vol); setMuted(v, false); }
       waiting.delete(v);
     }
   };
@@ -61,8 +76,9 @@
     if (el.dataset.pinUserAudio) return;
     if (cfg.mode === 'muted') setMuted(el, true);
     else if (cfg.mode === 'volume' || cfg.mode === 'off') {
-      setVol(el, Math.max(0, Math.min(1, (cfg.volume || 0) / 100)));
-      setMuted(el, !cfg.volume);
+      const vol = level();
+      setVol(el, vol);
+      setMuted(el, !vol);
     }
   }
 
@@ -107,6 +123,7 @@
     if (!active(el)) return true;
     if (el.hasAttribute('data-bb-vol-write')) { el.dataset.pinUserAudio = '1'; waiting.delete(el); return true; }
     if (nativeOn() || !userOn(el)) return false;
+    el._pinPageWrite = performance.now();
     el.dataset.pinUserAudio = '1';
     waiting.delete(el);
     return true;
@@ -119,7 +136,12 @@
   Object.defineProperty(P, 'volume', {
     configurable: true, enumerable: true,
     get() { return volDesc.get.call(this); },
-    set(v) { if (userWrite(this)) setVol(this, v); }
+    set(v) {
+      if (userWrite(this)) {
+        setVol(this, v);
+        if (active(this) && v > 0 && cfg.mode !== 'muted') setSessionVol(v);
+      }
+    }
   });
   // The autoplay attribute bypasses play(); neuter it when autoplay is off.
   Object.defineProperty(P, 'autoplay', {
@@ -151,8 +173,8 @@
   // our level back. Only after the page has had a click or key press: unmuting before that makes the
   // browser pause it. Pinterest's grid plays many of these.
   setInterval(() => {
-    if (cfg.mode !== 'volume' || !cfg.volume || document.hidden || !activated()) return;
-    const want = Math.max(0, Math.min(1, cfg.volume / 100));
+    const want = level();
+    if (cfg.mode !== 'volume' || !want || document.hidden || !activated()) return;
     for (const v of document.querySelectorAll('video')) {
       if (v.paused || !v.isConnected || v.dataset.pinUserAudio || !active(v)) continue;
       if (!v.muted && Math.abs(v.volume - want) < 0.01) continue;
@@ -164,9 +186,15 @@
   // The browser's own controls change volume/mute without going through the setters above.
   document.addEventListener('volumechange', e => {
     const v = e.target;
-    if (!active(v) || v.dataset.pinUserAudio || !userOn(v)) return;
-    const want = cfg.mode === 'muted' ? null : Math.max(0, Math.min(1, (cfg.volume || 0) / 100));
-    const ours = want === null ? v.muted : v.muted === (want === 0) && Math.abs(v.volume - want) < 0.01;
-    if (!ours) { v.dataset.pinUserAudio = '1'; waiting.delete(v); }
+    if (!active(v) || isMine(v) || !mine.has(v)) return;
+    if (performance.now() - (v._pinPageWrite || 0) < 100) return;
+    if (!v.dataset.pinUserAudio) {
+      const want = cfg.mode === 'muted' ? null : level();
+      const isOurs = want === null ? v.muted : v.muted === (want === 0) && Math.abs(v.volume - want) < 0.01;
+      if (isOurs) return;
+      v.dataset.pinUserAudio = '1';
+      waiting.delete(v);
+    }
+    if (!v.muted && v.volume > 0 && cfg.mode !== 'muted') setSessionVol(v.volume);
   }, true);
 })();

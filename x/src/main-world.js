@@ -60,8 +60,16 @@
     return !!m && m !== 'default' && el instanceof HTMLVideoElement && !ours(el) && !isGif(el);
   };
   // Volume the user last chose with the browser controls on any video (until the page reloads)
-  let sessionVol = null;
-  const level = () => sessionVol ?? Math.max(0, Math.min(1, (cfg.volume || 0) / 100));
+  const getSessionVol = () => {
+    const s = root.dataset.bbSessionVol;
+    if (!s) return null;
+    const n = +s;
+    return Number.isFinite(n) && n > 0 && n <= 1 ? n : null;
+  };
+  const setSessionVol = v => {
+    if (Number.isFinite(v) && v > 0 && v <= 1) root.dataset.bbSessionVol = String(v);
+  };
+  const level = () => getSessionVol() ?? Math.max(0, Math.min(1, (cfg.volume || 0) / 100));
 
   // Videos that had to start muted because the browser blocked audible autoplay; unmute on first interaction.
   const waiting = new Set();
@@ -141,8 +149,8 @@
   const userWrite = el => {
     if (!active(el)) return true;
     if (el.hasAttribute('data-bb-vol-write')) { markUserAudio(el); waiting.delete(el); return true; }
-    el._xbbPageWrite = performance.now();     // a write from the page, allowed below or not: not the browser's
     if (nativeOn() || !userOn(el)) return false;
+    el._xbbPageWrite = performance.now();
     markUserAudio(el);
     waiting.delete(el);
     return true;
@@ -158,7 +166,7 @@
     set(v) {
       if (userWrite(this)) {
         setVol(this, v);
-        if (this.hasAttribute('data-bb-vol-write') && v > 0 && cfg.mode !== 'muted') sessionVol = v;
+        if (active(this) && v > 0 && cfg.mode !== 'muted') setSessionVol(v);
       }
     }
   });
@@ -214,14 +222,16 @@
   // this video, and a volume they set (not a mute) becomes the level for the videos after it.
   const onVolume = e => {
     const v = e.target;
-    if (!active(v) || userAudio(v) || isMine(v) || !mine.has(v)) return;
-    const want = cfg.mode === 'muted' ? null : level();
-    const same = want === null ? v.muted : v.muted === (want === 0) && Math.abs(v.volume - want) < 0.01;
-    if (same) return;                                               // our own level, or a write we matched
+    if (!active(v) || isMine(v) || !mine.has(v)) return;
     if (performance.now() - (v._xbbPageWrite || 0) < 100) return;    // X's (blocked or allowed above)
-    markUserAudio(v);
-    waiting.delete(v);
-    if (!v.muted && v.volume > 0 && cfg.mode !== 'muted') sessionVol = v.volume;
+    if (!userAudio(v)) {
+      const want = cfg.mode === 'muted' ? null : level();
+      const same = want === null ? v.muted : v.muted === (want === 0) && Math.abs(v.volume - want) < 0.01;
+      if (same) return;                                               // our own level, or a write we matched
+      markUserAudio(v);
+      waiting.delete(v);
+    }
+    if (!v.muted && v.volume > 0 && cfg.mode !== 'muted') setSessionVol(v.volume);
   };
   document.addEventListener('volumechange', onVolume, true);
 
