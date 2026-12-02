@@ -190,4 +190,13 @@
     const ours = want === null ? v.muted : v.muted === (want === 0) && Math.abs(v.volume - want) < 0.01;
     if (!ours) { v.dataset.igbUserAudio = '1'; waiting.delete(v); }
   }, true);
+
+  // Page-world bridge for Instagram Relay GraphQL auth tokens (fb_dtsg, lsd).
+  // Runs only on demand when the content script asks; JSON string detail crosses Firefox Xray wrappers.
+  document.addEventListener('igb-gql-tokens', () => {
+    let dtsg = '', lsd = '';
+    try { dtsg = window.require?.('DTSGInitialData')?.token || ''; } catch {}
+    try { lsd = window.require?.('LSD')?.token || ''; } catch {}
+    document.dispatchEvent(new CustomEvent('igb-gql-tokens-res', { detail: JSON.stringify({ dtsg, lsd }) }));
+  });
 })();

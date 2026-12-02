@@ -74,6 +74,8 @@
     open: '<path d="M14 3h7v7m0-7-9 9"/><path d="M19 14v4.5a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 3 18.5v-11A2.5 2.5 0 0 1 5.5 5H10"/>',
     copy: '<rect x="8.5" y="8.5" width="12" height="12" rx="2.5"/><path d="M15.5 8.5V6A2.5 2.5 0 0 0 13 3.5H6A2.5 2.5 0 0 0 3.5 6v7A2.5 2.5 0 0 0 6 15.5h2.5"/>',
     link: '<path d="M10.5 13.5a4.6 4.6 0 0 0 6.5 0l3-3a4.6 4.6 0 0 0-6.5-6.5L12 5.5"/><path d="M13.5 10.5a4.6 4.6 0 0 0-6.5 0l-3 3a4.6 4.6 0 0 0 6.5 6.5l1.5-1.5"/>',
+    share: '<path d="M21 3 10 14"/><path d="m21 3-7 18-4-7-7-4 18-7Z"/>',
+    pin: '<path d="m15 4 5 5-2 2-1.5-.5L13 14v4l-1.5 1.5-3.5-3.5L4 20l4-4-3.5-3.5L6 11h4l3.5-3.5L13 6l2-2Z"/>',
     notInterested: '<circle cx="12" cy="12" r="9.5"/><path d="m5.3 5.3 13.4 13.4"/>',
     autoScroll: '<path d="m6 5 6 6 6-6"/><path d="m6 12 6 6 6-6"/>'
   };
@@ -117,6 +119,45 @@
     if (!r.ok) throw new Error('HTTP ' + r.status + ' for ' + path);
     const j = await r.json().catch(() => ({}));
     if (j.status && j.status !== 'ok') throw new Error(j.message || 'status ' + j.status);
+    return j;
+  };
+
+  // Relay GraphQL POST (used by Quick Share). Tokens (fb_dtsg, lsd) come from main-world.js once.
+  let gqlTokens = null;
+  function readGqlTokens() {
+    if (gqlTokens && (gqlTokens.dtsg || gqlTokens.lsd)) return gqlTokens;
+    let tok = { dtsg: '', lsd: '' };
+    const onRes = e => { try { tok = JSON.parse(e.detail || '{}'); } catch {} };
+    document.addEventListener('igb-gql-tokens-res', onRes, { once: true });
+    document.dispatchEvent(new CustomEvent('igb-gql-tokens'));
+    document.removeEventListener('igb-gql-tokens-res', onRes);
+    if (tok.dtsg || tok.lsd) gqlTokens = tok;
+    return tok;
+  }
+  IGB.postGraphQL = async function (friendlyName, docId, variables) {
+    const csrf = document.cookie.match(/(?:^|;\s*)csrftoken=([^;]+)/)?.[1] || '';
+    const { dtsg, lsd } = readGqlTokens();
+    const headers = {
+      Accept: '*/*', 'Content-Type': 'application/x-www-form-urlencoded',
+      'X-CSRFToken': csrf, 'X-IG-App-ID': '936619743392459',
+      'X-FB-Friendly-Name': friendlyName
+    };
+    if (lsd) headers['X-FB-LSD'] = lsd;
+    const params = new URLSearchParams({
+      doc_id: String(docId),
+      fb_api_caller_class: 'RelayModern',
+      fb_api_req_friendly_name: friendlyName,
+      variables: JSON.stringify(variables)
+    });
+    if (dtsg) params.set('fb_dtsg', dtsg);
+    if (lsd) params.set('lsd', lsd);
+    const r = await pageFetch(location.origin + '/api/graphql', {
+      method: 'POST', credentials: 'include', headers, body: params.toString()
+    });
+    if (!r.ok) throw new Error('HTTP ' + r.status + ' for ' + friendlyName);
+    const txt = (await r.text()).replace(/^for\s*\(\s*;\s*;\s*\)\s*;/, '');
+    const j = JSON.parse(txt || '{}');
+    if (j.errors?.length && !j.data) throw new Error(j.errors[0].message || 'GraphQL error');
     return j;
   };
 })();

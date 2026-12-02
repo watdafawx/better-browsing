@@ -93,13 +93,14 @@
       s.downloadTools ? tool('igb-dl', 'Download (Alt+S)', 'download', run((d, i) => IGB.downloadItems(d, [i]))) : '',
       s.downloadTools && multi ? tool('igb-dl-all', 'Download all in this post', 'downloadAll', run(d => IGB.downloadItems(d, d.items.map((_, i) => i)))) : '',
       s.downloadTools ? tool('igb-open', 'Open in a new tab', 'open', run(openItem)) : '',
+      s.quickShare && post && IGB.shareButton ? IGB.shareButton(post) : '',
       (s.downloadTools || s.embedLink) && post ? copyLinkButton(post) : '',
       s.embedLink && post ? embedButton(post) : '',
       s.notInterested && post && IGB.notInterestedButton ? IGB.notInterestedButton(post.code, post.art) : '',
       post?.reelsTab && IGB.autoScrollButton ? IGB.autoScrollButton() : ''
     ].filter(Boolean);
   }
-  const anyTools = () => IGB.settings.downloadTools || IGB.settings.notInterested || IGB.settings.embedLink;
+  const anyTools = () => IGB.settings.downloadTools || IGB.settings.notInterested || IGB.settings.embedLink || IGB.settings.quickShare;
   // Lightbox: post data is already loaded
   IGB.mediaTools = (d, getIdx) => anyTools()
     ? h('span', { class: 'igb-tools-inline' }, buttons(() => Promise.resolve(d), getIdx, d.items.length > 1, d.code ? { code: () => d.code, reel: d.items.length === 1 && d.items[0].type === 'video' } : null)) : '';
@@ -127,6 +128,21 @@
       return r.width > 400 && r.height > 200 && r.bottom > 0 && r.top < innerHeight && [...d.querySelectorAll('img, video')].some(isMedia);
     });
     return dlgs.length ? dlgs[dlgs.length - 1] : null;
+  }
+  // A non-media modal (e.g. Instagram's own Share dialog, Likes, More options) open in the center
+  // of the viewport: hide our floating toolbar so it never floats on top of that dialog.
+  function hasBlockingModal() {
+    const cx = innerWidth / 2, cy = innerHeight / 2;
+    const isNonMediaDlg = d => {
+      if (!d || d.closest('.igb-root')) return false;
+      const r = d.getBoundingClientRect();
+      if (r.width < 180 || r.height < 120) return false;
+      if (r.right < cx - 120 || r.left > cx + 120 || r.bottom < cy - 120 || r.top > cy + 120) return false;
+      return ![...d.querySelectorAll('img, video')].some(isMedia);
+    };
+    const mid = document.elementsFromPoint(cx, cy).find(e => e.matches?.('[role="dialog"]') && !e.closest('.igb-root'));
+    if (mid) return isNonMediaDlg(mid);
+    return [...document.querySelectorAll('[role="dialog"]')].some(isNonMediaDlg);
   }
   // Find the visible modal card (media + comments) inside a [role="dialog"] so the buttons sit
   // cleanly outside the modal instead of on top of the comments column.
@@ -221,6 +237,8 @@
     // the slide's snap animation to finish before placing them again
     if (held || IGB.dragging() || Date.now() < settleAt) return;
     if (!anyTools() || document.documentElement.hasAttribute('data-igb-lb')) return hide();
+    if (IGB.shareOpen?.()) return;
+    if (hasBlockingModal()) return hide();
     const openDlg = activeMediaDialog();
     // Mouse on the column: leave it where it is, but redraw it after a settings change (the
     // auto-scroll switch) and drop it after a page or modal change

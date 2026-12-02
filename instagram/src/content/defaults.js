@@ -22,7 +22,9 @@ IGB.DEFAULTS = {
 
   settingsGear: true,         // settings entry in Instagram's left sidebar (Alt+W works either way)
 
-  // Downloads
+  // Downloads & sharing
+  quickShare: true,           // ✈ button: compact Quick Share popover with pinned people + multi-select
+  pinnedShareRecipients: [],  // [{ type: 'user'|'thread', id, name, sub, avatar }]
   embedLink: true,            // 🔗 button: copy a link that Discord shows as an embed
   embedHost: 'oginstagram.com', // embed-fixer domain used in that link (OGInstagram, the one FixTweetBot uses; others in the popup list)
   downloadTools: true,        // download / open buttons over media and in the lightbox, Alt+S

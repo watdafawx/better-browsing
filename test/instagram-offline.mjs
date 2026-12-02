@@ -142,10 +142,42 @@ const direct = `<!doctype html><html><head><title>direct</title>${igScript}<scri
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64');
 const reqs = [];
 const posted = [];
+const gqlPosted = [];
+const shareRecent = [
+  { __typename: 'ShareSheetUser', pk: '101', username: 'alice_dm', full_name: 'Alice DM', profile_pic_url: 'https://cdn.example.test/u1.jpg' },
+  { __typename: 'ShareSheetThread', thread_id: '9001', thread_title: 'Squad Chat', thread_image_url: 'https://cdn.example.test/g1.jpg', users: [] },
+  { __typename: 'ShareSheetUser', pk: '102', username: 'bob_dm', full_name: 'Bob DM', profile_pic_url: '' }
+];
+const shareSearch = [
+  { __typename: 'ShareSheetUser', pk: '103', username: 'charlie_dm', full_name: 'Charlie DM', profile_pic_url: '' }
+];
 const fixtures = async route => {
   const u = new URL(route.request().url());
   reqs.push(u.pathname);
   let m;
+  if (u.pathname === '/api/graphql') {
+    const rq = route.request();
+    const form = Object.fromEntries(new URLSearchParams(rq.postData() || ''));
+    const op = form.fb_api_req_friendly_name || rq.headers()['x-fb-friendly-name'] || '';
+    const vars = JSON.parse(form.variables || '{}');
+    gqlPosted.push({ op, docId: form.doc_id, vars, csrf: rq.headers()['x-csrftoken'] });
+    if (op === 'PolarisShareSheetV3NullStateQuery') {
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { get_paginated_share_sheet_ranked_items: { ranked_items: shareRecent } } }) });
+    }
+    if (op === 'PolarisShareSheetV3SearchResultsListQuery') {
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { xfb_combinedIGSearchQuery: { search_messenger_contact_v2: shareSearch } } }) });
+    }
+    if (op === 'IGDirectMediaShareMutation') {
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { direct_media_share_with_slide_response: { message_id: 'm1', timestamp_ms: '1700000000000' } } }) });
+    }
+    if (op === 'IGDirectReelShareMutation') {
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { xig_direct_clip_share_with_slide_msg_response: { message_id: 'm2', timestamp_ms: '1700000000000' } } }) });
+    }
+    if (op === 'IGDirectTextSendMutation') {
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { xig_direct_text_send: { message_id: 'm3' } } }) });
+    }
+    return route.fulfill({ status: 200, contentType: 'application/json', body: '{"data":{}}' });
+  }
   if (/^\/api\/v1\/discover\/explore_report(_undo)?\/$/.test(u.pathname)) {
     const rq = route.request();
     posted.push({ path: u.pathname, method: rq.method(), csrf: rq.headers()['x-csrftoken'], body: Object.fromEntries(new URLSearchParams(rq.postData() || '')) });
@@ -318,7 +350,7 @@ const photo = await page.locator('#photo img').boundingBox();
 await page.mouse.move(photo.x + 200, photo.y + 200);
 await page.waitForSelector('.igb-tools:not([hidden]) .igb-tool', { timeout: 3000 });
 const toolCount = await page.locator('.igb-tools .igb-tool').count();
-check('hover bar on carousel photo (this / all / open / copy / embed / not interested)', toolCount === 6, toolCount);
+check('hover bar on carousel photo (this / all / open / share / copy / embed / not interested)', toolCount === 7, toolCount);
 let dl = page.waitForEvent('download', { timeout: 5000 });
 await page.locator('.igb-tools .igb-tool').first().click();
 let name = (await dl.catch(() => null))?.suggestedFilename();
@@ -453,6 +485,91 @@ const undo = posted.find(p => p.path === '/api/v1/discover/explore_report_undo/'
 const unhidden = await page.evaluate(() => !document.getElementById('single').classList.contains('igb-ni'));
 check('not interested: Undo', undo?.body.m_pk === mediaId('SINGLECCCCC') && unhidden, { undo, unhidden });
 
+// ---------- Quick Share popover: pinned people, search, 1-click send, multi-select + note, lightbox ----------
+{
+  const sb = await page.locator('#single img').boundingBox();
+  await page.mouse.move(sb.x + sb.width / 2, sb.y + sb.height / 2);
+  await page.waitForSelector('.igb-tools:not([hidden]) .igb-share-btn', { timeout: 3000 }).catch(() => {});
+  await page.locator('.igb-tools .igb-share-btn').click();
+  await page.waitForSelector('.igb-share-pop .igb-share-row', { timeout: 3000 }).catch(() => {});
+  const initialRows = await page.evaluate(() => [...document.querySelectorAll('.igb-share-row')].map(r => r.dataset.key));
+  check('quick share: popover opens and loads recent users + group chats', initialRows.join(',') === 'user:101,thread:9001,user:102', { initialRows });
+
+  // Pin group chat Squad Chat (thread:9001): moves to Pinned section and persists across reopen
+  await page.locator('.igb-share-row[data-key="thread:9001"] .igb-share-pin').click();
+  await page.waitForTimeout(250);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(150);
+  const closedByEsc = !(await page.$('.igb-share-pop'));
+  await page.locator('.igb-tools .igb-share-btn').click();
+  await page.waitForSelector('.igb-share-pop .igb-share-row', { timeout: 3000 }).catch(() => {});
+  const afterPin = await page.evaluate(() => ({
+    secs: [...document.querySelectorAll('.igb-share-sec')].map(s => s.textContent),
+    keys: [...document.querySelectorAll('.igb-share-row')].map(r => r.dataset.key),
+    pinnedFirst: document.querySelector('.igb-share-row')?.dataset.key === 'thread:9001'
+  }));
+  check('quick share: pin persists to top across reopen and Esc closes', closedByEsc && afterPin.pinnedFirst && afterPin.secs[0] === 'Pinned' && afterPin.keys[0] === 'thread:9001', { closedByEsc, afterPin });
+
+  // Search queries PolarisShareSheetV3SearchResultsListQuery
+  await page.locator('.igb-share-search').fill('char');
+  await page.waitForTimeout(450);
+  const searchKeys = await page.evaluate(() => [...document.querySelectorAll('.igb-share-row')].map(r => r.dataset.key));
+  const searchReq = gqlPosted.find(g => g.op === 'PolarisShareSheetV3SearchResultsListQuery' && g.vars.search_text === 'char');
+  check('quick share: search calls GraphQL and renders results', !!searchReq && searchKeys.includes('user:103'), { searchReq, searchKeys });
+  await page.locator('.igb-share-search').fill('');
+  await page.waitForTimeout(250);
+
+  // Quick 1-click send to Alice DM (user:101)
+  const beforeOne = gqlPosted.length;
+  await page.locator('.igb-share-row[data-key="user:101"] .igb-share-one').click();
+  await page.waitForTimeout(300);
+  const oneReq = gqlPosted.slice(beforeOne).find(g => g.op === 'IGDirectMediaShareMutation');
+  const oneMarked = await page.evaluate(() => document.querySelector('.igb-share-row[data-key="user:101"] .igb-share-one')?.textContent === '✓');
+  check('quick share: 1-click send calls IGDirectMediaShareMutation', oneReq?.vars?.data?.media_id === mediaId('SINGLECCCCC') && oneReq?.vars?.send_data?.recipient_users === '["101"]' && oneMarked, { oneReq, oneMarked });
+
+  // Multi-select (pinned group thread:9001 + user:102) + optional note + Send to 2
+  await page.locator('.igb-share-row[data-key="thread:9001"] .igb-share-cb').click();
+  await page.locator('.igb-share-row[data-key="user:102"] .igb-share-cb').click();
+  const btnText = await page.locator('.igb-share-send-all').textContent();
+  await page.locator('.igb-share-note').fill('check this out');
+  const beforeMulti = gqlPosted.length;
+  await page.locator('.igb-share-send-all').click();
+  await page.waitForTimeout(400);
+  const multiReqs = gqlPosted.slice(beforeMulti);
+  const mediaSends = multiReqs.filter(g => g.op === 'IGDirectMediaShareMutation');
+  const textSends = multiReqs.filter(g => g.op === 'IGDirectTextSendMutation');
+  const sentToThread = mediaSends.some(g => g.vars?.send_data?.thread_id === '9001' && g.vars?.send_data?.recipient_users === null);
+  const sentToUser = mediaSends.some(g => g.vars?.send_data?.recipient_users === '["102"]' && g.vars?.send_data?.thread_id === null);
+  const notesOk = textSends.length === 2 && textSends.every(g => g.vars?.text?.sensitive_string_value === 'check this out');
+  const popClosedAfterSend = !(await page.$('.igb-share-pop'));
+  check('quick share: multi-select + note sends to user and group thread', btnText === 'Send to 2' && sentToThread && sentToUser && notesOk && popClosedAfterSend, { btnText, sentToThread, sentToUser, notesOk, popClosedAfterSend });
+
+  // Bonus fix: non-media modal [role="dialog"] in viewport center hides .igb-tools
+  await page.evaluate(() => {
+    const dlg = document.createElement('div');
+    dlg.id = 'ig-share-modal';
+    dlg.setAttribute('role', 'dialog');
+    dlg.style.cssText = 'position:fixed;left:450px;top:150px;width:500px;height:600px;background:#262626;z-index:9999';
+    dlg.textContent = 'Share';
+    document.body.append(dlg);
+  });
+  await page.waitForTimeout(500);
+  const hiddenOverModal = await page.evaluate(() => !!document.querySelector('.igb-tools')?.hidden);
+  await page.evaluate(() => document.getElementById('ig-share-modal')?.remove());
+  await page.mouse.move(sb.x + sb.width / 2, sb.y + sb.height / 2);
+  await page.waitForTimeout(500);
+  const restoredAfterModal = await page.evaluate(() => document.querySelector('.igb-tools')?.hidden === false);
+  check('non-media modal hides floating toolbar and restores when closed', hiddenOverModal && restoredAfterModal, { hiddenOverModal, restoredAfterModal });
+
+  // Lightbox inline tools also include Quick Share button
+  await page.locator('#single img').click();
+  await page.waitForSelector('.igb-lb .igb-tools-inline .igb-share-btn', { timeout: 3000 }).catch(() => {});
+  const lbHasShare = !!(await page.$('.igb-lb .igb-tools-inline .igb-share-btn'));
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(200);
+  check('lightbox inline tools include Quick Share button', lbHasShare, { lbHasShare });
+}
+
 // ---------- Reels tab: auto-scroll, not interested moves on ----------
 await page.goto('https://www.instagram.com/reels/REELAAAAAAA/');
 await page.waitForTimeout(1200);
@@ -542,7 +659,7 @@ check('sidebar gear entry cloned from Search', gear?.text === 'Better Browsing' 
 await page.click('.igb-gear a');
 await page.waitForSelector('.igb-settings', { timeout: 3000 }).catch(() => {});
 const fInputs = await page.evaluate(() => document.querySelector('.igb-settings')?.shadowRoot?.querySelectorAll('[data-key]').length || 0);
-check('gear opens settings panel', fInputs === 18 && page.url().endsWith('/'), { fInputs, url: page.url() });
+check('gear opens settings panel', fInputs === 19 && page.url().endsWith('/'), { fInputs, url: page.url() });
 await page.keyboard.press('Escape');
 await page.waitForTimeout(200);
 const escP = await page.$('.igb-settings');
@@ -603,7 +720,7 @@ try {
   await p2.keyboard.press('Alt+W');
   await p2.waitForTimeout(300);
   const panel = await p2.evaluate(() => { const r = document.querySelector('.igb-settings')?.shadowRoot; return { inputs: r?.querySelectorAll('[data-key]').length, vol: r?.querySelector('[data-key="videoVolume"]')?.value }; });
-  check('userscript: Alt+W settings panel', panel.inputs === 18 && panel.vol === '40', panel);
+  check('userscript: Alt+W settings panel', panel.inputs === 19 && panel.vol === '40', panel);
   // real clicks inside the panel (shadow DOM) must not close it; a click on the backdrop does
   await p2.locator('.igb-settings [data-key="videoLoop"]').click().catch(() => {});
   await p2.waitForTimeout(300);
