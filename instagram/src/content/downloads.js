@@ -144,20 +144,35 @@
     if (mid) return isNonMediaDlg(mid);
     return [...document.querySelectorAll('[role="dialog"]')].some(isNonMediaDlg);
   }
-  // Find the visible modal card (media + comments) inside a [role="dialog"] so the buttons sit
-  // cleanly outside the modal instead of on top of the comments column.
+  // Find the visible post card (media + comments) inside a [role="dialog"] or standalone /p/ / /reel/ page
+  // so the buttons sit cleanly outside the whole card instead of on top of the comments column.
   function modalCard(dlg, media) {
     const art = media.closest('article');
     if (art && dlg.contains(art)) {
       const ar = art.getBoundingClientRect();
-      if (ar.width > 0 && ar.width < innerWidth - 20) return art;
+      if (ar.width > 0) return art;
     }
     let card = null;
     for (let p = media.parentElement; p && p !== dlg.parentElement; p = p.parentElement) {
       const pr = p.getBoundingClientRect();
-      if (pr.width > 0 && pr.width < innerWidth - 20 && pr.height > 0 && pr.height < innerHeight - 10) card = p;
+      const fullBackdrop = pr.width >= innerWidth - 20 && pr.height >= innerHeight - 10;
+      if (pr.width > 0 && pr.height > 0 && !fullBackdrop && pr.height <= innerHeight) card = p;
     }
     return card;
+  }
+  function postCard(media, r) {
+    const stop = media.closest('main') || document.body;
+    const maxH = Math.max(r.height + 240, innerHeight * 1.15);
+    let card = null, wide = null;
+    for (let p = media.parentElement; p && p !== stop && p !== document.body; p = p.parentElement) {
+      const pr = p.getBoundingClientRect();
+      if (pr.height <= 0 || pr.height > maxH) break;
+      if (pr.width > r.width + 100 && pr.left <= r.left + 4 && pr.right >= r.right + 100) {
+        if (pr.width < innerWidth - 20) card = p;
+        else if (!wide) wide = p;
+      }
+    }
+    return card || wide;
   }
   function buildContext(media) {
     if (!media || media.closest('.igb-root')) return null;
@@ -272,16 +287,20 @@
       if (card) boxRect = card.getBoundingClientRect();
     } else if (c.art) {
       const ar = c.art.getBoundingClientRect();
-      if (ar.width > 0 && ar.right < innerWidth - 10 && ((c.multi && Math.abs(ar.width - r.width) <= 40) || ar.width > r.width + 100)) {
+      if (ar.width > 0 && ((c.multi && Math.abs(ar.width - r.width) <= 40 && ar.right < innerWidth - 10) || ar.width > r.width + 100)) {
         boxRect = ar;
       }
+    } else if (!onStory() && !c.post?.reelsTab) {
+      const card = postCard(c.media, r);
+      if (card) boxRect = card.getBoundingClientRect();
     }
     bar.hidden = false;
     bar.classList.toggle('igb-on-dark', onStory() || !!c.dlg);
     const w = bar.offsetWidth || 40;
+    const hasSidePanel = boxRect.width > r.width + 100;
     let x;
     if (boxRect.right + GAP + w <= innerWidth) x = boxRect.right + GAP;
-    else if (c.dlg && boxRect.left - w - GAP >= 0) x = boxRect.left - w - GAP;
+    else if ((c.dlg || hasSidePanel) && boxRect.left - w - GAP >= 0) x = boxRect.left - w - GAP;
     else x = r.right - w - GAP;
     let y = Math.max(boxRect.top, 0) + GAP;
     if (c.dlg && x > innerWidth - 96 && y < 56) y = 56;
