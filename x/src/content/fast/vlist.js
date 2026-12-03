@@ -154,12 +154,14 @@
         changed = true;
       }
       if (!changed) return;
-      if (anchor >= 0) {
-        const delta = fw.prefix(anchor) - before;
-        if (Math.abs(delta) >= 0.5) scrollBy(0, delta);
-      }
+      const total = fw.total();
+      const delta = anchor >= 0 ? fw.prefix(anchor) - before : 0;
+      // Grow the list box BEFORE scrollBy so positive deltas near the bottom are not clamped;
+      // shrink it AFTER scrollBy so negative deltas are not double-clamped.
+      if (total > lastTotal) { lastTotal = total; el.style.height = Math.ceil(total) + 'px'; }
+      if (Math.abs(delta) >= 0.5) scrollBy({ top: delta, behavior: 'instant' });
+      if (total !== lastTotal) { lastTotal = total; el.style.height = Math.ceil(total) + 'px'; }
       // Reposition already-mounted rows without tearing down/mounting synchronously inside ResizeObserver
-      el.style.height = Math.ceil(fw.total()) + 'px';
       for (const node of mounted.values()) {
         const y = fw.prefix(node._i);
         if (node._y !== y) { node._y = y; node.style.transform = `translate3d(0,${y}px,0)`; }
@@ -183,7 +185,11 @@
         layout();
       },
       append(more) {
+        if (!more.length) return;
         for (const r of more) { rows.push(r); fw.push(est(r)); }
+        // Expand synchronously so removing a loading spinner below the list cannot clamp scrollY up (Firefox)
+        const total = fw.total();
+        if (total > lastTotal) { lastTotal = total; el.style.height = Math.ceil(total) + 'px'; }
         dirty = true;
         schedule();
       },
@@ -197,7 +203,9 @@
         rows = more.concat(rows);
         fw.build(rows.map(est));
         for (const node of mounted.values()) node._i += more.length;
-        if (anchor >= 0) scrollBy(0, fw.prefix(anchor + more.length) - off - vt);
+        const total = fw.total();
+        if (total > lastTotal) { lastTotal = total; el.style.height = Math.ceil(total) + 'px'; }
+        if (anchor >= 0) scrollBy({ top: fw.prefix(anchor + more.length) - off - vt, behavior: 'instant' });
         dirty = true;
         layout();
       },

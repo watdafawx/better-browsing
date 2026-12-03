@@ -42,7 +42,7 @@ html[data-xbb-fast]:not([data-xbb-fast="native"]) body > :not(xbb-fast):not(.xbb
 html[data-xbb-fast]:not([data-xbb-fast="native"]) #react-root { display: none !important; }
 html:not([data-xbb-fast]) xbb-fast, html[data-xbb-fast="native"] xbb-fast { display: none !important; }
 xbb-fast { display: block; }
-html[data-xbb-fast]:not([data-xbb-fast="native"]), html[data-xbb-fast]:not([data-xbb-fast="native"]) body { background: #000; }
+html[data-xbb-fast]:not([data-xbb-fast="native"]), html[data-xbb-fast]:not([data-xbb-fast="native"]) body { background: #000; overflow-anchor: none; }
 /* a Hopper / imported theme (userscript/themes.js) puts its page colour here: no flash outside the shadow root */
 html[data-bb-page][data-bb-page][data-xbb-fast]:not([data-xbb-fast="native"]), html[data-bb-page][data-bb-page][data-xbb-fast]:not([data-xbb-fast="native"]) body { background: var(--bb-page-bg); }
 html[data-bb-transparent="1"][data-xbb-fast]:not([data-xbb-fast="native"]), html[data-bb-transparent="1"][data-xbb-fast]:not([data-xbb-fast="native"]) body { background: transparent !important; }
