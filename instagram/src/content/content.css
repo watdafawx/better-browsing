@@ -22,6 +22,11 @@ html.igb-native .igb-lifted-top * { pointer-events: auto !important; }
 html.igb-native .igb-lifted-top.igb-lifted-light {
   background: #1a1a1a !important; border-radius: 6px 6px 0 0 !important;
 }
+/* Feed videos: show full frame (no Instagram 4:5 top/bottom crop) */
+html.igb-uncrop video.igb-feed-vid {
+  object-fit: contain !important;
+  background: #000 !important;
+}
 
 /* ---------- captions ---------- */
 a.igb-link { color: #4cb5f9; text-decoration: none; pointer-events: auto; }

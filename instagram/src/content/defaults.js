@@ -6,6 +6,7 @@ IGB.DEFAULTS = {
   videoMode: 'volume',        // default (Instagram decides) | volume | muted | off (no autoplay)
   videoVolume: 40,            // 0-100
   nativeControls: true,       // browser controls on every post/reel video; hides Instagram's overlay
+  videoUncrop: true,          // feed videos: show the full frame (object-fit: contain) instead of 4:5 crop
   videoLoop: true,
   videoPauseOffscreen: true,
   videoPauseOnHide: true,     // pause when the tab is hidden or the window loses focus

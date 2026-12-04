@@ -42,6 +42,7 @@
   IGB.onSettings(s => {
     publish(s);
     root.classList.toggle('igb-native', !!s.nativeControls);
+    root.classList.toggle('igb-uncrop', !!s.videoUncrop);
     visible.forEach(prep);
     document.querySelectorAll('.igb-root video').forEach(v => { v.loop = !!s.videoLoop; });
   });
@@ -180,6 +181,7 @@
     if (ours(v)) return;
     const tile = isTile(v);
     if (!tile) syncLoop(v);
+    v.classList.toggle('igb-feed-vid', !tile && !isStory() && !onReels() && !!v.closest('article') && !v.closest('[role="dialog"]'));
     const on = !tile && IGB.settings.nativeControls && !isStory();
     if (on) {
       if (!v.controls) v.controls = true;

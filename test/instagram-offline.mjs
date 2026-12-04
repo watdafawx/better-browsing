@@ -445,10 +445,12 @@ const vidov = await page.evaluate(() => {
     tagCircleHidden: getComputedStyle(tc).opacity === '0',
     emptyCircleHidden: getComputedStyle(ec).opacity === '0',
     cornerIsVideo: document.elementFromPoint(vr.right - 20, vr.bottom - 20) === v,
+    uncropped: v.classList.contains('igb-feed-vid') && getComputedStyle(v).objectFit === 'contain',
   };
 });
 check('feed video: top header lifted above video, still clickable', vidov.lifted && vidov.hdrVisible && vidov.hdrHit, vidov);
 check('feed video: bottom-right circle wrappers hidden, video controls reachable', vidov.muteCircleHidden && vidov.tagCircleHidden && vidov.emptyCircleHidden && vidov.cornerIsVideo, vidov);
+check('feed video: uncropped via object-fit: contain', vidov.uncropped, vidov);
 
 // ---------- modal opened over feed (e.g. from chat): buttons outside modal, copies modal post ----------
 await page.evaluate(() => {
@@ -755,7 +757,7 @@ check('sidebar gear entry cloned from Search', gear?.text === 'Better Browsing' 
 await page.click('.igb-gear a');
 await page.waitForSelector('.igb-settings', { timeout: 3000 }).catch(() => {});
 const fInputs = await page.evaluate(() => document.querySelector('.igb-settings')?.shadowRoot?.querySelectorAll('[data-key]').length || 0);
-check('gear opens settings panel', fInputs === 19 && page.url().endsWith('/'), { fInputs, url: page.url() });
+check('gear opens settings panel', fInputs === 20 && page.url().endsWith('/'), { fInputs, url: page.url() });
 await page.keyboard.press('Escape');
 await page.waitForTimeout(200);
 const escP = await page.$('.igb-settings');
@@ -816,7 +818,7 @@ try {
   await p2.keyboard.press('Alt+W');
   await p2.waitForTimeout(300);
   const panel = await p2.evaluate(() => { const r = document.querySelector('.igb-settings')?.shadowRoot; return { inputs: r?.querySelectorAll('[data-key]').length, vol: r?.querySelector('[data-key="videoVolume"]')?.value }; });
-  check('userscript: Alt+W settings panel', panel.inputs === 19 && panel.vol === '40', panel);
+  check('userscript: Alt+W settings panel', panel.inputs === 20 && panel.vol === '40', panel);
   // real clicks inside the panel (shadow DOM) must not close it; a click on the backdrop does
   await p2.locator('.igb-settings [data-key="videoLoop"]').click().catch(() => {});
   await p2.waitForTimeout(300);
