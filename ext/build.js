@@ -160,6 +160,7 @@ function build() {
   };
   if (FIREFOX) manifest.browser_specific_settings = { gecko: base.gecko };
   write('manifest.json', JSON.stringify(manifest, null, 2) + '\n');
+  write('build.json', JSON.stringify({ id: BUILD_ID, version: base.version }) + '\n');
 
   const kb = f => Math.round(fs.statSync(path.join(OUT, f)).size / 1024);
   console.log(`built dist/better-browsing-ext/ (${DEV ? 'dev' : 'prod'}, id=${BUILD_ID}) v${base.version}`);

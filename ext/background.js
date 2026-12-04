@@ -248,26 +248,44 @@
   if (api.permissions && api.permissions.onRemoved) api.permissions.onRemoved.addListener(() => syncPermBadge());
   syncPermBadge();
 
-  // ---- unpacked Chrome auto-reload: if manifest.json on disk has a newer version, reload automatically ----
+  // ---- unpacked Chrome auto-reload: if build.json on disk has a newer build id, reload automatically ----
   if (!DEV) {
+    api.storage.local.get('bb:autoReloadTab').then(async r => {
+      const tid = r && r['bb:autoReloadTab'];
+      if (tid == null) return;
+      await api.storage.local.remove('bb:autoReloadTab');
+      try { await api.tabs.reload(tid); } catch {}
+    }).catch(() => {});
     let lastDiskCheck = 0, diskReloading = false;
     const loadedVer = api.runtime.getManifest().version;
-    const checkDiskManifest = async () => {
+    const checkDiskBuild = async reloadTabId => {
       const now = Date.now();
-      if (diskReloading || now - lastDiskCheck < 10000) return;
+      if (diskReloading || now - lastDiskCheck < 1500) return;
       lastDiskCheck = now;
       try {
-        const r = await fetch(api.runtime.getURL('manifest.json'), { cache: 'no-store' });
-        if (!r.ok) return;
-        const j = await r.json();
-        if (j && j.version && j.version !== loadedVer) {
+        let changed = false;
+        const r = await fetch(api.runtime.getURL('build.json'), { cache: 'no-store' });
+        if (r.ok) {
+          const j = await r.json();
+          if (j && j.id && String(j.id) !== String(BUILD_ID)) changed = true;
+        } else {
+          const m = await fetch(api.runtime.getURL('manifest.json'), { cache: 'no-store' });
+          if (m.ok) {
+            const j = await m.json();
+            if (j && j.version && j.version !== loadedVer) changed = true;
+          }
+        }
+        if (changed) {
           diskReloading = true;
+          if (reloadTabId != null) { try { await api.storage.local.set({ 'bb:autoReloadTab': reloadTabId }); } catch {} }
           api.runtime.reload();
         }
       } catch {}
     };
-    if (api.tabs && api.tabs.onActivated) api.tabs.onActivated.addListener(() => checkDiskManifest());
-    if (api.tabs && api.tabs.onUpdated) api.tabs.onUpdated.addListener((_id, info) => { if (info.status === 'loading') checkDiskManifest(); });
+    if (api.tabs && api.tabs.onActivated) api.tabs.onActivated.addListener(() => checkDiskBuild(null));
+    if (api.tabs && api.tabs.onUpdated) api.tabs.onUpdated.addListener((tabId, info, tab) => {
+      if (info.status === 'loading') checkDiskBuild(tab && siteOf(tab.url) ? tabId : null);
+    });
   }
 
   // ---- dev: hot reload + live log ----
