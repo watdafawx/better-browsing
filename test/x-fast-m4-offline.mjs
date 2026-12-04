@@ -63,6 +63,7 @@ const NOTIF_GQL = () => ({ data: { viewer_v2: { user_results: { result: { notifi
     { entry_id: 'notification-m1', sort_index: '700', content: { __typename: 'TimelineTimelineItem', content: { __typename: 'TimelineNotification', id: 'm1', notification_icon: 'person_icon',
       rich_message: { text: 'Dave followed you' }, template: { from_users: [{ user_results: { result: U.dave } }], target_objects: [] }, timestamp_ms: 1763634600000, notification_url: { url: 'https://x.com/dave' } } } },
     { entry_id: 'tweet-1502', sort_index: '600', content: { __typename: 'TimelineTimelineItem', content: { __typename: 'TimelineTweet', tweet_results: rtw('1502', U.bob, '@me_user a mention of you') } } },
+    { entry_id: 'cursor-top-MT1', sort_index: '999', content: { __typename: 'TimelineTimelineCursor', value: 'MT1', cursor_type: 'Top' } },
     { entry_id: 'cursor-bottom-MB1', sort_index: '1', content: { __typename: 'TimelineTimelineCursor', value: 'MB1', cursor_type: 'Bottom' } }] }] } } } } } } });
 
 // ---------- REST fixtures (flat v1.1 objects) ----------
@@ -79,6 +80,7 @@ const NOTIF_ALL = () => ({
   timeline: { id: 'Notifications', instructions: [{ markEntriesUnreadGreaterThanSortIndex: { sortIndex: '500' } }, { addEntries: { entries: [
     { entryId: 'notification-n1', sortIndex: '600', content: { item: { content: { notification: { id: 'n1', url: { url: 'https://x.com/alice/status/1001' }, fromUsers: ['200'] } } } } },
     { entryId: 'notification-n2', sortIndex: '400', content: { item: { content: { notification: { id: 'n2', url: { url: 'https://x.com/dave' }, fromUsers: ['400'] } } } } },
+    { entryId: 'cursor-top-NT1', sortIndex: '999', content: { operation: { cursor: { value: 'NT1', cursorType: 'Top' } } } },
     { entryId: 'cursor-bottom-NB1', sortIndex: '100', content: { operation: { cursor: { value: 'NB1', cursorType: 'Bottom' } } } }] } }] }
 });
 const T0 = 1763634000000;
@@ -156,9 +158,13 @@ function backend(srv) {
         if (body) q.body = /json/.test(req.headers()['content-type'] || '') ? JSON.parse(body) : Object.fromEntries(new URLSearchParams(body));
         srv.rest.push(q);
         const p = u.pathname;
-        if (p === '/i/api/2/badge_count/badge_count.json') return await json({ ntab_unread_count: 3, dm_unread_count: 2, total_unread_count: 5 });
+        if (p === '/i/api/2/badge_count/badge_count.json') return await json({ ntab_unread_count: srv.ntabUnread ?? 3, dm_unread_count: 2, total_unread_count: (srv.ntabUnread ?? 3) + 2 });
         if (p === '/i/api/2/notifications/all.json') return srv.noRest ? await json({ errors: [{ code: 34 }] }, 404) : await json(NOTIF_ALL());
         if (p === '/i/api/2/notifications/mentions.json') return await json({ errors: [{ code: 34, message: 'Sorry, that page does not exist.' }] }, 404);
+        if (p === '/i/api/2/notifications/all/last_seen_cursor.json' || p === '/i/api/2/notifications/mentions/last_seen_cursor.json') {
+          if (p.includes('/all/')) srv.ntabUnread = 0;
+          return await json({ cursor: q.body && q.body.cursor || '' });
+        }
         if (p === '/i/api/1.1/dm/inbox_initial_state.json') return await json(INBOX());
         const cv = /^\/i\/api\/1\.1\/dm\/conversation\/([\w-]+)\.json$/.exec(p);
         if (cv) return await json(CONV(cv[1]));
@@ -247,11 +253,18 @@ const scrollToTweet = (page, id) => page.evaluate(id => new Promise(res => {
     && items[0].tw === '1001' && items[0].unread && /Bob liked your post/.test(items[0].text) && items[1].user === 'dave' && !items[1].unread, { n, items, allReq: allReq.map(q => q.query) });
   check('notifications: the popout never leaves the page (same URL, same history, same scroll); the badge clears', (await hist(page)).path === '/home' && (await hist(page)).len === h0.len && Math.abs(await sy(page) - y0) <= 1
     && n.unread.notifications === 0 && await page.evaluate(() => document.querySelector('xbb-fast').shadowRoot.querySelector('[data-nt-open] .nbadge').hidden), { n, y: await sy(page), y0 });
-  await page.locator(sr('.ntf [data-nt-tab="mentions"]')).click();
-  await waitFor(page, 'XBB.fast.notifications.debug().mentions >= 2');
+  await waitFor(page, 'XBB.fast.notifications.debug().seenCursor === "NT1"');
   n = await nt(page);
-  check('notifications: Mentions: REST mentions.json answers 404, so X\'s GraphQL NotificationsTimeline (Relay shape) is used', n.tab === 'mentions' && n.via === 'gql' && n.mentions === 2 && rest(srv, '/i/api/2/notifications/mentions.json').length === 1
-    && hits(srv, 'NotificationsTimeline').some(q => q.vars.timeline_type === 'Mentions' && q.vars.count === 30), { n, gql: hits(srv, 'NotificationsTimeline') });
+  const seenAll = rest(srv, '/i/api/2/notifications/all/last_seen_cursor.json');
+  check('notifications: opening marks them read on X via POST all/last_seen_cursor.json with the Top cursor (form)', seenAll.length === 1 && seenAll[0].method === 'POST'
+    && seenAll[0].body && seenAll[0].body.cursor === 'NT1' && /x-www-form-urlencoded/.test(seenAll[0].headers['content-type'] || '')
+    && seenAll[0].headers['x-csrf-token'] === 'csrf-live' && n.seenCursor === 'NT1' && srv.ntabUnread === 0, { seenAll: seenAll.map(q => ({ m: q.method, body: q.body })), n });
+  await page.locator(sr('.ntf [data-nt-tab="mentions"]')).click();
+  await waitFor(page, 'XBB.fast.notifications.debug().mentions >= 2 && XBB.fast.notifications.debug().seenCursor === "MT1"');
+  n = await nt(page);
+  const seenMentions = rest(srv, '/i/api/2/notifications/mentions/last_seen_cursor.json');
+  check('notifications: Mentions: REST mentions.json answers 404, so X\'s GraphQL NotificationsTimeline (Relay shape) is used, and its Top cursor is marked seen', n.tab === 'mentions' && n.via === 'gql' && n.mentions === 2 && rest(srv, '/i/api/2/notifications/mentions.json').length === 1
+    && hits(srv, 'NotificationsTimeline').some(q => q.vars.timeline_type === 'Mentions' && q.vars.count === 30) && seenMentions.length === 1 && seenMentions[0].body && seenMentions[0].body.cursor === 'MT1', { n, gql: hits(srv, 'NotificationsTimeline'), seenMentions: seenMentions.map(q => q.body) });
   await page.locator(sr('.ntf [data-nt-tab="all"]')).click();
   await page.locator(sr('.ntf .nt-item[data-nt-tw="1001"] .nt-msg')).click();
   await waitFor(page, 'XBB.fast.drawer.isOpen()');
@@ -262,9 +275,11 @@ const scrollToTweet = (page, id) => page.evaluate(id => new Promise(res => {
   await waitFor(page, '!XBB.fast.drawer.isOpen()');
   await settle(page);
   check('notifications: and Esc there returns to /home at the same scroll pixel', (await hist(page)).path === '/home' && Math.abs(await sy(page) - y0) <= 1, { h: await hist(page), y: await sy(page), y0 });
-  // Esc on the popout itself, then the narrow layout is a sheet
+  // Esc on the popout itself, then verify seen items stay read and cursor is not re-POSTed
   await page.locator(sr('.rail [data-nt-open]')).click();
   await waitFor(page, 'XBB.fast.notifications.isOpen()');
+  const itemsAfter = await page.evaluate(() => [...document.querySelector('xbb-fast').shadowRoot.querySelectorAll('.ntf .nt-item')].map(e => e.classList.contains('unread')));
+  check('notifications: reopening after viewing clears unread styling and does not re-POST the same cursor', itemsAfter.length === 2 && itemsAfter.every(u => !u) && rest(srv, '/i/api/2/notifications/all/last_seen_cursor.json').length === 1, { itemsAfter, seenAll: rest(srv, '/i/api/2/notifications/all/last_seen_cursor.json').length });
   await page.keyboard.press('Escape');
   await waitFor(page, '!XBB.fast.notifications.isOpen()');
   check('notifications: Esc closes the popout (light dismiss)', !(await nt(page)).open && (await hist(page)).path === '/home', await nt(page));

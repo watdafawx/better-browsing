@@ -14,8 +14,8 @@
   const FRESH = 60000;
   const TABS = { all: { label: 'All', rest: 'all', gql: 'All', tap: 'notifications_all' }, mentions: { label: 'Mentions', rest: 'mentions', gql: 'Mentions', tap: 'notifications_mentions' } };
   const lists = {};
-  for (const k in TABS) lists[k] = { items: [], ids: new Set(), cursor: null, via: '', loading: false, banner: null, at: 0, done: false };
-  let closedAt = 0;   // light dismiss closes on pointerdown: the click on the rail button right after must not reopen it
+  for (const k in TABS) lists[k] = { items: [], ids: new Set(), cursor: null, topCursor: null, seenCursor: null, marking: null, via: '', loading: false, banner: null, at: 0, done: false };
+  let closedAt = 0, seenAt = 0;   // light dismiss closes on pointerdown: the click on the rail button right after must not reopen it
   let tab = 'all', pop = null, bodyEl = null, tabBtns = {}, anchorEl = null;
   const unread = { notifications: null, messages: null };
 
@@ -29,7 +29,8 @@
   function onBadge(t) {
     if (!t || !(t.status >= 200 && t.status < 300)) return;
     const c = XBB.model.badgeCounts(t.data);
-    if (c.notifications !== null && !(pop && isOpen())) unread.notifications = c.notifications;
+    const busy = lists.all.marking || (seenAt && Date.now() - seenAt < 3000);
+    if (c.notifications !== null && !(pop && isOpen()) && !(busy && c.notifications > 0)) unread.notifications = c.notifications;
     if (c.messages !== null) unread.messages = c.messages;
     paintBadge();
   }
@@ -60,7 +61,7 @@
     const L = lists[k];
     const n = XBB.model.extractNotifications(data);
     if (!n.ok) return false;
-    if (where === 'replace') { L.items = []; L.ids = new Set(); }
+    if (where === 'replace') { L.items = []; L.ids = new Set(); L.topCursor = n.cursors.top || null; }
     for (const it of n.items) {
       if (L.ids.has(it.id)) continue;
       L.ids.add(it.id);
@@ -78,12 +79,24 @@
     return true;
   }
   const restPath = k => `/i/api/2/notifications/${TABS[k].rest}.json`;
+  const seenPath = k => `/i/api/2/notifications/${TABS[k].rest}/last_seen_cursor.json`;
+  async function markSeen(k) {
+    const L = lists[k];
+    const cursor = L && L.topCursor;
+    if (!cursor || L.seenCursor === cursor || L.marking === cursor) return;
+    L.marking = cursor;
+    fast.extraRequests = (fast.extraRequests || 0) + 1;
+    const r = await XBB.gql.rest(seenPath(k), { method: 'POST', body: { cursor }, form: true });
+    if (L.marking === cursor) L.marking = null;
+    if (r.ok) { L.seenCursor = cursor; seenAt = Date.now(); }
+    else console.warn('[XBB fast] notifications markSeen failed:', r.kind, r.status);
+  }
   async function load(k, where) {
     const L = lists[k];
     if (L.loading) return;
     if (where === 'replace') {
       const t = XBB.gql.getTapped(TABS[k].tap);
-      if (t && t.status >= 200 && t.status < 300 && Date.now() - (t.t || 0) < FRESH && take(k, t.data, 'replace', 'rest')) return;
+      if (t && t.status >= 200 && t.status < 300 && Date.now() - (t.t || 0) < FRESH && take(k, t.data, 'replace', 'rest')) { markSeen(k); return; }
     }
     L.loading = true; L.banner = null;
     paint();
@@ -106,6 +119,7 @@
       r = g.ok && !ok ? { kind: 'parse' } : g;
     }
     L.loading = false;
+    if (ok && where === 'replace') markSeen(k);
     if (!ok) {
       const bk = r && (r.kind === 'breaker-open' && r.breaker ? r.breaker.kind : r.kind);
       L.banner = bk === 'missing-op' || bk === 'no-main-world' ? 'Notifications not learned yet. Open them on X once to learn them.'
@@ -138,7 +152,7 @@
     if (it.tweetId) target = 'tw';
     else if (lead) target = 'user';
     else if (it.url) target = 'url';
-    return h('div', { class: 'nt-item' + (it.unread ? ' unread' : ''), role: 'listitem', tabindex: '0',
+    return h('div', { class: 'nt-item' + (it.unread ? ' unread' : ''), role: 'listitem', tabindex: '0', 'data-nt-id': it.id,
       'data-nt-tw': target === 'tw' ? it.tweetId : null, 'data-nt-user': target === 'user' ? lead.screenName : null,
       'data-nt-url': target === 'url' ? it.url : null },
     h('span', { class: 'nt-ic k-' + it.icon }, R.icon(KIND_ICON[it.icon] || 'bell', 'i fill')), h('div', { class: 'nt-body' }, kids));
@@ -174,7 +188,13 @@
       const p = e.composedPath ? e.composedPath()[0] : e.target;
       if (p && p.classList && p.classList.contains('nt-item')) { e.preventDefault(); p.click(); }
     });
-    pop.addEventListener('toggle', e => { if (e.newState === 'closed') { closedAt = Date.now(); if (anchorEl) anchorEl.setAttribute('aria-expanded', 'false'); } });
+    pop.addEventListener('toggle', e => {
+      if (e.newState === 'closed') {
+        closedAt = Date.now();
+        if (anchorEl) anchorEl.setAttribute('aria-expanded', 'false');
+        for (const k in TABS) if (lists[k].seenCursor && lists[k].seenCursor === lists[k].topCursor) for (const it of lists[k].items) it.unread = false;
+      }
+    });
     sh.root.append(pop);
     return pop;
   }
@@ -195,6 +215,11 @@
     }
     const u = t.closest('[data-nt-user]');
     const it = t.closest('.nt-item');
+    if (it) {
+      const row = it.dataset.ntId && lists[tab].items.find(x => x.id === it.dataset.ntId);
+      if (row && row.unread) { row.unread = false; it.classList.remove('unread'); }
+      markSeen(tab);
+    }
     // an avatar is its person; the rest of the row is what the notification is about
     if (u && (u.tagName === 'A' || !it || !it.dataset.ntTw)) { e.preventDefault(); e.stopPropagation(); close(); fast.go('/' + u.dataset.ntUser); return; }
     if (!it) return;
@@ -214,6 +239,7 @@
     paint();
     const L = lists[k];
     if (!L.items.length || Date.now() - L.at > FRESH) load(k, 'replace');
+    else markSeen(k);
   }
   function place(a) {
     const narrow = (innerWidth || 1000) < 700;
@@ -237,11 +263,14 @@
     place(anchorEl);
     try { pop.showPopover(); } catch { fast.toNative('/notifications'); return; }
     if (anchorEl) anchorEl.setAttribute('aria-expanded', 'true');
+    const hadUnread = (unread.notifications || 0) > 0;
     unread.notifications = 0;
+    seenAt = Date.now();
     paintBadge();
     paint();
     const L = lists[tab];
-    if (!L.items.length || Date.now() - L.at > FRESH) load(tab, 'replace');
+    if (hadUnread || !L.items.length || Date.now() - L.at > FRESH) load(tab, 'replace');
+    else markSeen(tab);
   }
   function close() { if (isOpen()) { try { pop.hidePopover(); } catch {} } }
 
@@ -258,6 +287,6 @@
     open, close, isOpen,
     toggle(a) { if (isOpen()) close(); else if (Date.now() - closedAt > 300) open(a); },
     unread: () => Object.assign({}, unread),
-    debug: () => ({ open: isOpen(), tab, unread: Object.assign({}, unread), all: lists.all.items.length, mentions: lists.mentions.items.length, via: lists[tab].via, banner: lists[tab].banner, sheet: !!(pop && pop.classList.contains('sheet')) })
+    debug: () => ({ open: isOpen(), tab, unread: Object.assign({}, unread), all: lists.all.items.length, mentions: lists.mentions.items.length, via: lists[tab].via, seenCursor: lists[tab].seenCursor, banner: lists[tab].banner, sheet: !!(pop && pop.classList.contains('sheet')) })
   };
 })();
