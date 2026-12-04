@@ -237,8 +237,8 @@
       const r = idx(det.display_text_range ?? lg.display_text_range);
       if (r && r[1] > r[0]) { const cps = Array.from(text); if (r[1] <= cps.length) text = cps.slice(r[0], r[1]).join(''); }
     }
-    // X's own auto-translate (Grok): grok_translated_post_with_availability { is_available, data: { translation, preview_translation, ... } }
-    let altText = '', altIsOriginal = false;
+    // X's own auto-translate (Grok): grok_translated_post_with_availability { is_available, data: { translation, preview_translation, source_language, ... } }
+    let altText = '', altIsOriginal = false, altLang = '';
     {
       const gt = t.grok_translated_post_with_availability;
       const rawTr = isObj(gt) && gt.is_available === true && isObj(gt.data)
@@ -246,7 +246,10 @@
           : typeof gt.data.preview_translation === 'string' && gt.data.preview_translation.trim() ? gt.data.preview_translation : '')
         : '';
       const alt = unescapeHtml(rawTr).trim();
-      if (alt && alt !== text.trim()) altText = alt;
+      if (alt && alt !== text.trim()) {
+        altText = alt;
+        altLang = str(gt.data.source_language ?? gt.data.sourceLanguage);
+      }
     }
     const mediaRaw = isArr(t.media_entities2) ? t.media_entities2 : isArr(get(lg, 'extended_entities', 'media')) ? lg.extended_entities.media : get(lg, 'entities', 'media');
     const ms = toMs(det.created_at_ms ?? lg.created_at);
@@ -264,6 +267,7 @@
       createdAtMs: ms,
       text: text.trim(),
       altText,
+      altLang,
       altIsOriginal,
       lang: str(det.lang ?? lg.lang),
       translatable: t.is_translatable === true || det.is_translatable === true || lg.is_translatable === true,

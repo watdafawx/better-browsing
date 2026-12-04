@@ -535,7 +535,7 @@ const errsOf = () => logs.filter(l => l.startsWith('[pageerror]'));
   check('relay: counts, views and perspective', a.stats?.likes === 7 && a.stats.retweets === 2 && a.stats.replies === 1 && a.stats.bookmarks === 4 && a.stats.views === 321 && a.viewer?.liked === true && a.viewer.bookmarked === true && a.viewer.retweeted === false, { s: a.stats, v: a.viewer });
   check('relay: media_entities2 photos with alt text, url_entities and mention_entities', a.media?.length === 2 && a.media[0].type === 'photo' && a.media[0].url.endsWith('R1.jpg') && a.media[1].alt === 'relay cat 2' && a.entities.urls[0].expandedUrl === 'https://example.test/r' && R.tl.items[1]?.tweet.entities.mentions[0].screenName === 'bob', { m: a.media, e: a.entities });
   check('relay: a bare tweet_results wrapper normalizes too', R.one?.id === '8003' && R.one.text === 'relay 8003' && R.one.stats.likes === 7, R.one);
-  check('relay: grok_translated_post_with_availability extracts translation only when is_available is true', R.trAvail?.altText === 'Good morning, the weather is nice today too' && R.trAvail.altIsOriginal === false && R.trUnavail?.altText === '' && R.trUnavail.translatable === true && R.trEng?.altText === '' && R.trEng.translatable === false, { trAvail: R.trAvail, trUnavail: R.trUnavail, trEng: R.trEng });
+  check('relay: grok_translated_post_with_availability extracts translation only when is_available is true', R.trAvail?.altText === 'Good morning, the weather is nice today too' && R.trAvail.altLang === 'ja' && R.trAvail.altIsOriginal === false && R.trUnavail?.altText === '' && R.trUnavail.translatable === true && R.trEng?.altText === '' && R.trEng.translatable === false, { trAvail: R.trAvail, trUnavail: R.trUnavail, trEng: R.trEng });
   await ctx.close();
 }
 

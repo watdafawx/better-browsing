@@ -432,6 +432,70 @@ const scrollToTweet = (page, id, block = 'center') => page.evaluate(([id, block]
   const backDim = await page.evaluate(() => { const h = document.querySelector("xbb-fast"); return { t: h.getAttribute("data-theme"), bg: getComputedStyle(h).backgroundColor, inline: h.style.cssText, page: document.documentElement.hasAttribute('data-bb-page') }; });
   check('theme: back to Dim leaves no inline variables or page colour behind', backDim.t === "dim" && backDim.bg === "rgb(21, 32, 43)" && backDim.inline === "" && !backDim.page, backDim);
 
+  // translation label ("Translated from {lang} by X") + hashtag hover tooltip & inline Translate tags toggle
+  const trTest = await page.evaluate(async () => {
+    const sr = document.querySelector('xbb-fast').shadowRoot;
+    const calls = [];
+    XBB.ext = Object.assign(XBB.ext || {}, {
+      send: async msg => {
+        if (msg && msg.type === 'bb-translate-tags') {
+          calls.push(msg.tags.slice());
+          return { ok: true, map: { '推し活': 'fandom activity', '新曲': 'new song' } };
+        }
+        return { ok: false };
+      }
+    });
+    const tJa = {
+      type: 'tweet', id: '9901', url: 'https://x.com/a/status/9901', createdAtMs: Date.now(),
+      text: 'おはよう #推し活 #新曲', altText: 'Good morning #推し活 #新曲', altLang: 'ja', lang: 'ja',
+      author: { screenName: 'a', name: 'A' }, entities: { hashtags: [{ text: '推し活' }, { text: '新曲' }], urls: [], mentions: [] },
+      media: [], stats: {}, viewer: {}
+    };
+    const tUnd = {
+      type: 'tweet', id: '9902', url: 'https://x.com/a/status/9902', createdAtMs: Date.now(),
+      text: '???', altText: 'Mystery text', altLang: '', lang: 'und',
+      author: { screenName: 'a', name: 'A' }, entities: { hashtags: [], urls: [], mentions: [] },
+      media: [], stats: {}, viewer: {}
+    };
+    XBB.fast.store.put(tJa);
+    XBB.fast.store.put(tUnd);
+    const box = document.createElement('div');
+    const cJa = XBB.fast.render.tweet(tJa), cUnd = XBB.fast.render.tweet(tUnd);
+    box.append(cJa, cUnd);
+    sr.append(box);
+    const metaJa = cJa.querySelector('.tr-meta')?.textContent || '';
+    const metaUnd = cUnd.querySelector('.tr-meta')?.textContent || '';
+    const trTagBtn = cJa.querySelector('[data-act="tr-tags"]');
+    // Hover first tag -> lazy batch translates both tags in 1 call and shows tooltip pill
+    const tags = cJa.querySelectorAll('a.tag[data-tag]');
+    tags[0].dispatchEvent(new PointerEvent('pointerover', { bubbles: true, composed: true }));
+    await new Promise(r => setTimeout(r, 320));
+    const tip1 = sr.querySelector('.tag-tip')?.textContent || '';
+    const tip1Vis = sr.querySelector('.tag-tip') && !sr.querySelector('.tag-tip').hidden;
+    tags[0].dispatchEvent(new PointerEvent('pointerout', { bubbles: true, composed: true }));
+    // Hover second tag -> hits cache, 0 extra calls
+    tags[1].dispatchEvent(new PointerEvent('pointerover', { bubbles: true, composed: true }));
+    await new Promise(r => setTimeout(r, 320));
+    const tip2 = sr.querySelector('.tag-tip')?.textContent || '';
+    tags[1].dispatchEvent(new PointerEvent('pointerout', { bubbles: true, composed: true }));
+    // Click Translate tags -> inline glosses appear and button flips to Hide tag translations
+    trTagBtn.click();
+    await new Promise(r => setTimeout(r, 50));
+    const glosses = [...cJa.querySelectorAll('.tag-gloss')].map(el => el.textContent);
+    const btnAfter = cJa.querySelector('[data-act="tr-tags"]')?.textContent || '';
+    cJa.querySelector('[data-act="tr-tags"]').click();
+    await new Promise(r => setTimeout(r, 50));
+    const glossesHidden = cJa.querySelectorAll('.tag-gloss').length;
+    box.remove();
+    return { metaJa, metaUnd, hasBtn: !!trTagBtn, calls, tip1, tip1Vis, tip2, glosses, btnAfter, glossesHidden };
+  });
+  check('translate: shows "Translated from Japanese by X" (and fallback "Translated by X"), hover pill batches once, inline Translate tags toggles glosses',
+    trTest.metaJa.includes('Translated from Japanese by X') && trTest.metaUnd === 'Translated by X ·' &&
+    trTest.hasBtn && trTest.calls.length === 1 && trTest.calls[0].length === 2 &&
+    trTest.tip1 === 'fandom activity' && trTest.tip1Vis && trTest.tip2 === 'new song' &&
+    trTest.glosses.join('|') === ' (fandom activity)| (new song)' &&
+    trTest.btnAfter === 'Hide tag translations' && trTest.glossesHidden === 0, trTest);
+
   // idle: nothing changes by itself, in the page or in the shadow root
   await page.evaluate(() => { for (const v of document.querySelector('xbb-fast').shadowRoot.querySelectorAll('video')) v.pause(); });
   await page.waitForTimeout(1200);

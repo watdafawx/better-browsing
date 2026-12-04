@@ -222,6 +222,51 @@
         }
         sendResponse({ ok: true });
         return;
+      case 'bb-translate-tags':
+        (async () => {
+          try {
+            const raw = Array.isArray(msg.tags) ? msg.tags : [];
+            const seen = new Set(), items = [];
+            for (const x of raw) {
+              const orig = String(x || '').replace(/^#+/, '').trim();
+              const k = orig.toLowerCase();
+              if (!orig || seen.has(k)) continue;
+              seen.add(k);
+              const q = orig.replace(/_/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2').trim();
+              if (q) items.push({ k, q });
+              if (items.length >= 30) break;
+            }
+            if (!items.length) { sendResponse({ ok: true, map: {} }); return; }
+            const sl = /^[a-z]{2,3}(?:-[a-zA-Z]{2,4})?$/.test(String(msg.sl || '')) ? String(msg.sl) : 'auto';
+            const tl = /^[a-z]{2,3}(?:-[a-zA-Z]{2,4})?$/.test(String(msg.tl || '')) ? String(msg.tl) : 'en';
+            const gtx = async q => {
+              const u = 'https://translate.googleapis.com/translate_a/single?client=gtx&dt=t&sl=' +
+                encodeURIComponent(sl) + '&tl=' + encodeURIComponent(tl) + '&q=' + encodeURIComponent(q);
+              const r = await fetch(u);
+              if (!r.ok) throw new Error('HTTP ' + r.status);
+              const j = await r.json();
+              return Array.isArray(j && j[0]) ? j[0].map(s => (Array.isArray(s) && typeof s[0] === 'string' ? s[0] : '')).join('') : '';
+            };
+            const map = {};
+            if (items.length === 1) {
+              map[items[0].k] = (await gtx(items[0].q)).trim();
+            } else {
+              const joined = await gtx(items.map(i => i.q).join('\n'));
+              const lines = joined.split(/\r?\n/).map(s => s.trim()).filter((_, idx, arr) => idx < arr.length - 1 || _ !== '');
+              if (lines.length === items.length) {
+                items.forEach((it, idx) => { map[it.k] = lines[idx]; });
+              } else {
+                await Promise.all(items.slice(0, 12).map(async it => {
+                  try { map[it.k] = (await gtx(it.q)).trim(); } catch {}
+                }));
+              }
+            }
+            sendResponse({ ok: true, map });
+          } catch (e) {
+            sendResponse({ ok: false, error: String(e) });
+          }
+        })();
+        return true;
       case 'bb-dev-log':
       case 'xbb-dev-log':
         devLog(msg.level, msg.args, { site, url: tab && tab.url });

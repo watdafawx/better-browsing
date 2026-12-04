@@ -168,7 +168,14 @@
         const href = safe(best.u.expandedUrl || best.u.url);
         frag.append(href ? h('a', { href, target: '_blank', rel: 'noopener noreferrer nofollow', title: best.u.expandedUrl || '' }, best.u.displayUrl || best.u.expandedUrl || raw) : raw);
       } else if (best.kind === 'mention') frag.append(opts.plain ? raw : h('a', { href: '/' + best.m.screenName }, raw));
-      else frag.append(opts.plain ? raw : h('a', { href: '/search?q=' + encodeURIComponent('#' + best.g.text) + '&src=hashtag_click' }, raw));   // the search route itself: a middle click opens in Fast UI, not X's /hashtag page
+      else {
+        const tagKey = raw.slice(1);
+        frag.append(opts.plain ? raw : h('a', { class: 'tag', href: '/search?q=' + encodeURIComponent('#' + best.g.text) + '&src=hashtag_click', 'data-tag': tagKey }, raw));   // the search route itself: a middle click opens in Fast UI, not X's /hashtag page
+        if (!opts.plain && opts.tagGloss) {
+          const gloss = opts.tagGloss.get(tagKey.toLowerCase());
+          if (gloss) frag.append(h('span', { class: 'tag-gloss' }, ' (' + gloss + ')'));
+        }
+      }
       i = at + best.s.length;
     }
     return frag;
@@ -394,8 +401,97 @@
   }
   const langCode = l => { const c = String(l || '').toLowerCase().split('-')[0]; return NON_LANG.has(c) ? '' : c; };
   const langName = c => { try { return new Intl.DisplayNames([UI_LANG], { type: 'language' }).of(c) || c.toUpperCase(); } catch { return c.toUpperCase(); } };
+  const postLang = t => langCode((t && t.altLang) || (t && t.lang));
+  const tagTrCache = new Map();     // `${sl}:${UI_LANG}:${tagLower}` -> translated meaning ('' = same as tag)
+  const tagTrInflight = new Map();  // tweetId:sl -> Promise
+  const tagTrOpen = new Set();      // tweetIds with inline hashtag glosses expanded
+  const tagTrBusy = new Set();      // tweetIds currently translating hashtags
+  const tagNorm = s => String(s || '').toLowerCase().replace(/[#_\s-]+/g, '');
+  const tagLang = t => postLang(t) || 'auto';
+  const tagCacheKey = (sl, tag) => sl + ':' + UI_LANG + ':' + String(tag || '').toLowerCase();
+  const isDigitTag = g => /^\d[\d_]*$/.test(g);
+  function displayedText(t) {
+    const c = trCache.get(t.id);
+    if (c && c.open) return c.text;
+    if (useAlt(t)) return t.altText;
+    return t.text || '';
+  }
+  function untranslatedTags(t) {
+    if (!t) return [];
+    const text = displayedText(t), lc = postLang(t), foreign = !!(lc && lc !== UI_LANG), tr = showingTr(t);
+    const origSet = new Set(((t.entities && t.entities.hashtags) || []).map(g => g.text && g.text.toLowerCase()).filter(Boolean));
+    const out = [], seen = new Set();
+    for (const m of String(text).matchAll(/#([\p{L}\p{N}_]+)/gu)) {
+      const g = m[1], k = g.toLowerCase();
+      if (seen.has(k) || isDigitTag(g)) continue;
+      const nonAscii = /[^\x00-\x7F]/.test(g);
+      // When showing a translation, skip ASCII tags that Grok already translated (no longer match original)
+      if (!nonAscii && !(foreign && (!tr || !origSet.size || origSet.has(k)))) continue;
+      seen.add(k);
+      out.push(g);
+    }
+    return out;
+  }
+  async function translateTags(t, extraTag) {
+    if (!t) return { ok: false };
+    const tags = untranslatedTags(t);
+    if (extraTag && !isDigitTag(extraTag) && !tags.some(x => x.toLowerCase() === extraTag.toLowerCase())) tags.push(extraTag);
+    if (!tags.length) return { ok: true };
+    const sl = tagLang(t);
+    const missing = tags.filter(g => !tagTrCache.has(tagCacheKey(sl, g)));
+    if (!missing.length) return { ok: true };
+    const inflightKey = t.id + ':' + sl;
+    if (tagTrInflight.has(inflightKey)) return tagTrInflight.get(inflightKey);
+    const run = (async () => {
+      const save = (g, val) => {
+        if (tagTrCache.size >= TR_CACHE_MAX) tagTrCache.delete(tagTrCache.keys().next().value);
+        const clean = String(val || '').trim();
+        tagTrCache.set(tagCacheKey(sl, g), !clean || tagNorm(clean) === tagNorm(g) ? '' : clean);
+      };
+      if (XBB.ext && typeof XBB.ext.send === 'function') {
+        try {
+          const r = await XBB.ext.send({ type: 'bb-translate-tags', tags: missing, sl, tl: UI_LANG });
+          if (r && r.ok && r.map && typeof r.map === 'object') {
+            for (const g of missing) save(g, r.map[g.toLowerCase()]);
+            return { ok: true };
+          }
+        } catch {}
+      }
+      if (typeof Translator !== 'undefined' && Translator && typeof Translator.create === 'function' && sl !== 'auto') {
+        try {
+          const tr = await Translator.create({ sourceLanguage: sl, targetLanguage: UI_LANG });
+          for (const g of missing) {
+            const q = g.replace(/_/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2').trim();
+            save(g, await tr.translate(q));
+          }
+          return { ok: true };
+        } catch {}
+      }
+      return { ok: false, reason: XBB.ext ? 'failed' : 'no-ext' };
+    })();
+    tagTrInflight.set(inflightKey, run);
+    try { return await run; } finally { tagTrInflight.delete(inflightKey); }
+  }
+  async function toggleTagTr(id, root) {
+    const t = store.tweet(id);
+    if (!t || tagTrBusy.has(id)) return;
+    if (tagTrOpen.has(id)) { tagTrOpen.delete(id); paintTr(id, root); return; }
+    tagTrBusy.add(id);
+    paintTr(id, root);
+    const r = await translateTags(t);
+    tagTrBusy.delete(id);
+    if (r && r.ok) {
+      const sl = tagLang(t);
+      const any = untranslatedTags(t).some(g => !!tagTrCache.get(tagCacheKey(sl, g)));
+      if (any) tagTrOpen.add(id);
+      else fast.toast('Hashtags are already in ' + langName(UI_LANG));
+    } else {
+      fast.toast(r && r.reason === 'no-ext' ? 'Hashtag translation needs the Better Browsing extension' : 'Could not translate hashtags');
+    }
+    paintTr(id, root);
+  }
   function trxRow(t) {
-    const c = langCode(t.lang);
+    const c = postLang(t);
     if (!c) return null;
     const st = trxState[c];
     return h('div', { class: 'trx' },
@@ -410,20 +506,34 @@
   const showingTr = t => { const c = trCache.get(t.id); return !!((c && c.open) || (t.altText && !showOrig.has(t.id))); };
   function trWrap(t) {
     if (!t) return null;
-    const c = trCache.get(t.id), loading = trBusy.has(t.id);
+    const c = trCache.get(t.id), loading = trBusy.has(t.id), lc = postLang(t);
     const kids = [];
     if (t.altText) {
       // X already translated this post: both versions came with it (default to showing the translation)
       const original = showOrig.has(t.id);
-      kids.push(h('span', { class: 'tr-meta' }, original ? 'Original ·' : 'Translated by X ·'),
-        h('button', { class: 'tr-btn', type: 'button', 'data-act': 'alt', 'data-id': t.id }, original ? 'Show translation' : 'Show original'),
-        h('span', { class: 'tr-meta' }, '·'), gear(t));
+      const label = original ? 'Original ·' : ('Translated' + (lc ? ' from ' + langName(lc) : '') + ' by X ·');
+      kids.push(h('span', { class: 'tr-meta' }, label),
+        h('button', { class: 'tr-btn', type: 'button', 'data-act': 'alt', 'data-id': t.id }, original ? 'Show translation' : 'Show original'));
+      if (!original && untranslatedTags(t).length) {
+        const busy = tagTrBusy.has(t.id), open = tagTrOpen.has(t.id);
+        kids.push(h('span', { class: 'tr-meta' }, '·'),
+          h('button', { class: 'tr-btn', type: 'button', 'data-act': 'tr-tags', 'data-id': t.id, disabled: busy || null },
+            busy ? 'Translating tags…' : (open ? 'Hide tag translations' : 'Translate tags')));
+      }
+      kids.push(h('span', { class: 'tr-meta' }, '·'), gear(t));
     } else if (canTranslate(t)) {
       if (c && c.open) {
-        const meta = 'Translated' + (c.srcLang ? ' from ' + c.srcLang : '') + (c.provider ? ' by ' + c.provider : '');
+        const src = c.srcLang || (lc ? langName(lc) : '');
+        const meta = 'Translated' + (src ? ' from ' + src : '') + (c.provider ? ' by ' + c.provider : '');
         kids.push(h('span', { class: 'tr-meta' }, meta, ' ·'),
-          h('button', { class: 'tr-btn', type: 'button', 'data-act': 'translate', 'data-id': t.id }, 'Show original'),
-          h('span', { class: 'tr-meta' }, '·'), gear(t));
+          h('button', { class: 'tr-btn', type: 'button', 'data-act': 'translate', 'data-id': t.id }, 'Show original'));
+        if (untranslatedTags(t).length) {
+          const busy = tagTrBusy.has(t.id), open = tagTrOpen.has(t.id);
+          kids.push(h('span', { class: 'tr-meta' }, '·'),
+            h('button', { class: 'tr-btn', type: 'button', 'data-act': 'tr-tags', 'data-id': t.id, disabled: busy || null },
+              busy ? 'Translating tags…' : (open ? 'Hide tag translations' : 'Translate tags')));
+        }
+        kids.push(h('span', { class: 'tr-meta' }, '·'), gear(t));
       } else {
         kids.push(h('button', { class: 'tr-btn', type: 'button', 'data-act': 'translate', 'data-id': t.id, disabled: loading || null }, loading ? 'Translating…' : 'Translate post'),
           h('span', { class: 'tr-meta' }, '·'), gear(t));
@@ -432,12 +542,94 @@
     const row = trxOpen.has(t.id) ? trxRow(t) : null;
     return h('div', { class: 'tr-wrap', 'data-tr-id': t.id }, kids, row);
   }
+  function tagGlossFor(t) {
+    if (!t || !tagTrOpen.has(t.id)) return null;
+    const sl = tagLang(t), map = new Map();
+    for (const g of untranslatedTags(t)) {
+      const v = tagTrCache.get(tagCacheKey(sl, g));
+      if (v) map.set(g.toLowerCase(), v);
+    }
+    return map.size ? map : null;
+  }
   // the text node content of a card: our translation, X's other version, or the post as X sent it
   function bodyFrag(t) {
-    const c = trCache.get(t.id);
-    if (c && c.open) return rich(t, { text: c.text, tagMap: trTags(t, c.text) });
-    if (useAlt(t)) return rich(t, { text: t.altText, tagMap: trTags(t, t.altText) });
-    return rich(t);
+    const c = trCache.get(t.id), tagGloss = tagGlossFor(t);
+    if (c && c.open) return rich(t, { text: c.text, tagMap: trTags(t, c.text), tagGloss });
+    if (useAlt(t)) return rich(t, { text: t.altText, tagMap: trTags(t, t.altText), tagGloss });
+    return rich(t, { tagGloss });
+  }
+  // Hover/focus pill for untranslated hashtags: lazy batch-translates all tags in the post on first hover
+  function bindTooltips(root) {
+    if (!root || root._xbbTagTips) return;
+    root._xbbTagTips = true;
+    let tip = null, anchor = null, timer = 0;
+    const hide = () => {
+      if (timer) { clearTimeout(timer); timer = 0; }
+      anchor = null;
+      if (tip) {
+        if (tip.hidePopover) try { tip.hidePopover(); } catch {}
+        tip.hidden = true;
+      }
+    };
+    const show = (a, text) => {
+      if (!a || !a.isConnected) return;
+      if (!tip) {
+        tip = h('div', { class: 'tag-tip', role: 'tooltip', popover: 'manual', hidden: true });
+        root.append(tip);
+      }
+      tip.textContent = text;
+      tip.hidden = false;
+      if (tip.showPopover) try { tip.showPopover(); } catch {}
+      const r = a.getBoundingClientRect();
+      const tw = tip.offsetWidth || 120, th = tip.offsetHeight || 26;
+      const left = Math.max(8, Math.min(innerWidth - tw - 8, r.left + r.width / 2 - tw / 2));
+      const top = r.top - th - 6 >= 8 ? r.top - th - 6 : r.bottom + 6;
+      tip.style.left = Math.round(left) + 'px';
+      tip.style.top = Math.round(top) + 'px';
+    };
+    const enter = e => {
+      const p = e.composedPath ? e.composedPath() : [e.target];
+      const el = p[0] && p[0].nodeType === 1 ? p[0] : e.target;
+      const a = el && el.closest && el.closest('a.tag[data-tag]');
+      if (!a || a === anchor) return;
+      const art = a.closest('article.tweet[data-id]');
+      const id = art && art.dataset.id, tag = a.dataset.tag;
+      const t = id && store.tweet(id);
+      if (!t || !tag || isDigitTag(tag) || tagTrOpen.has(id)) return;
+      const nonAscii = /[^\x00-\x7F]/.test(tag);
+      const lc = postLang(t), foreign = !!(lc && lc !== UI_LANG);
+      if (!nonAscii && !foreign) return;
+      if (timer) { clearTimeout(timer); timer = 0; }
+      anchor = a;
+      timer = setTimeout(async () => {
+        timer = 0;
+        if (anchor !== a || !a.isConnected) return;
+        const sl = tagLang(t), key = tagCacheKey(sl, tag);
+        if (tagTrCache.has(key)) {
+          const val = tagTrCache.get(key);
+          if (val) show(a, val);
+          return;
+        }
+        show(a, 'Translating…');
+        const r = await translateTags(t, tag);
+        if (anchor !== a || !a.isConnected) return;
+        const val = tagTrCache.get(key);
+        if (r && r.ok && val) show(a, val);
+        else hide();
+      }, 220);
+    };
+    const leave = e => {
+      if (!anchor) return;
+      const rel = e.relatedTarget;
+      if (rel && anchor.contains && anchor.contains(rel)) return;
+      hide();
+    };
+    root.addEventListener('pointerover', enter);
+    root.addEventListener('pointerout', leave);
+    root.addEventListener('focusin', enter);
+    root.addEventListener('focusout', leave);
+    root.addEventListener('click', hide);
+    addEventListener('scroll', () => { if (anchor) hide(); }, { passive: true });
   }
   // hashtags of a translation, each tied to the ORIGINAL tag so a click searches the same thing
   function trTags(t, tr) {
@@ -758,6 +950,7 @@
         }
       }
       else if (k === 'translate') translate(id, (ctx && ctx.root) || (art && art.getRootNode()));
+      else if (k === 'tr-tags') toggleTagTr(id, (ctx && ctx.root) || (art && art.getRootNode()));
       else if (k === 'alt') {
         const root = (ctx && ctx.root) || (art && art.getRootNode());
         if (showOrig.has(id)) showOrig.delete(id); else showOrig.add(id);
@@ -835,6 +1028,6 @@
         u.bio && !opts.short ? h('div', { class: 'bio', dir: 'auto' }, u.bio) : null));
   }
 
-  fast.render = { videoOf, tweet, userCard, attach, release, estimate, click, icon, fmt, rel, full, rich, toggle, likeRetweet, copyLink, expanded, revealed, path,
+  fast.render = { videoOf, tweet, userCard, attach, release, estimate, click, bindTooltips, icon, fmt, rel, full, rich, toggle, likeRetweet, copyLink, expanded, revealed, path,
     act, syncActions, avatar, badge, safe, photoSrc, mp4, ratio };
 })();

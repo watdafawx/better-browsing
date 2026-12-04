@@ -89,6 +89,7 @@
         h('span', { class: 'bb' }, I('bolt', 'i fill'), 'Better Browsing for X')));
 
     root.append(topbar, h('div', { class: 'layout' }, rail, main, side));
+    fast.render.bindTooltips && fast.render.bindTooltips(root);
 
     function applyTheme() {
       const s = XBB.settings || {};

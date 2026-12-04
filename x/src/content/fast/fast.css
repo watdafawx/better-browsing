@@ -147,6 +147,8 @@ main { min-width: 0; border-inline: 1px solid var(--line); min-height: calc(100v
 .tweet .tr-gear { font-size: 13px; padding: 0 2px; }
 .tweet .trx { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
 .tweet .tr-btn:disabled { opacity: .6; cursor: default; text-decoration: none; }
+.tweet .tag-gloss { color: var(--muted); font-size: .92em; }
+.tag-tip { position: fixed; inset: auto; margin: 0; z-index: 200; pointer-events: none; max-width: 280px; padding: 5px 9px; border-radius: 8px; background: var(--bg-2); border: 1px solid var(--line); color: var(--fg); font-size: 12.5px; line-height: 1.35; box-shadow: 0 4px 14px rgb(0 0 0 / .35); white-space: normal; }
 
 /* ---------- profile hovercard ---------- */
 .hovercard { position: fixed; inset: auto; margin: 0; width: 300px; max-width: calc(100vw - 24px); padding: 14px 16px; border: 1px solid var(--line); border-radius: 16px; background: var(--bg); color: var(--text); box-shadow: 0 8px 28px rgb(0 0 0 / .45); z-index: 950; font: 400 14px/19px var(--font); }
