@@ -236,6 +236,19 @@
   function resumeFrameNow(f) {
     try { f.contentWindow?.postMessage({ bbRgResume: true }, '*'); } catch {}
   }
+  function setFrameSrc(f, wanted) {
+    const current = f.getAttribute('src') || '';
+    if (current !== wanted && (current || wanted !== 'about:blank')) f.src = wanted;
+    const hide = wanted === 'about:blank' ? 'hidden' : '';
+    if (f.style.visibility !== hide) f.style.visibility = hide;
+  }
+  const hasExtRedgifs = () => !!RBE.ext && RBE.settings.redgifsTweaks !== false;
+  const nearViewport = el => {
+    const r = rectOf(el);
+    if (!r) return false;
+    const vh = innerHeight || 900;
+    return r.bottom > -vh && r.top < vh * 2;
+  };
 
   window.addEventListener('message', e => {
     const d = e.data;
@@ -263,30 +276,35 @@
     if (!feed) {
       const visible = !frameIO || frameVisible.get(f);
       const wanted = visible && !behindLightbox ? src : 'about:blank';
-      if (current !== wanted && (current || wanted !== 'about:blank')) f.src = wanted;
+      setFrameSrc(f, wanted);
       return;
     }
     if (!RBE.settings.videoPauseOffscreen) {
       const wanted = behindLightbox ? 'about:blank' : src;
-      if (current !== wanted && (current || wanted !== 'about:blank')) f.src = wanted;
+      setFrameSrc(f, wanted);
       return;
     }
     const isWinner = !behindLightbox && !away() && f === activeFeedEl;
     if (isWinner) {
-      if (current !== src) f.src = src;
-      else if (rgReadyFrames.has(f)) resumeFrameNow(f);
+      setFrameSrc(f, src);
+      if (current === src && isRedgifsUrl(src)) resumeFrameNow(f);
+      return;
+    }
+    // In extension mode, ext/redgifs-ifr.js runs at document_start and honors bbRgPause before <video> mounts.
+    // Let nearby Redgifs frames (within ~1 viewport) preload paused so they start instantly on scroll with no
+    // white flash or cold reload, and unload them to about:blank once far offscreen or behind the lightbox.
+    if (!behindLightbox && hasExtRedgifs() && isRedgifsUrl(src) && nearViewport(f)) {
+      setFrameSrc(f, src);
+      pauseFrameNow(f);
       return;
     }
     const info = visibilityInfo(f);
-    // In extension mode, an already-loaded Redgifs frame that is still partially visible can be paused cleanly
-    // via postMessage without flashing blank; once wholly offscreen (or unloaded / non-Redgifs / userscript),
-    // unload to about:blank so playback and audio stop immediately.
     if (!behindLightbox && info.inView && rgReadyFrames.has(f) && current === src) {
       pauseFrameNow(f);
       return;
     }
     if (current && current !== 'about:blank') pauseFrameNow(f);
-    if (current !== 'about:blank' && current) f.src = 'about:blank';
+    setFrameSrc(f, 'about:blank');
   }
 
   function reconcileFocus() {
@@ -426,6 +444,7 @@
     });
     frameObservers.set(f, observer);
     observer.observe(f, { attributes: true, attributeFilter: ['src'] });
+    if (isRedgifsUrl(f.src)) { try { f.contentWindow?.postMessage({ bbRgPing: true }, '*'); } catch {} }
     reconcileFocus();
   }
   RBE.onSettings(() => { scan(document); reconcileFocus(); for (const f of frameSrc.keys()) if (!feedFrames.has(f)) syncFrame(f); });

@@ -471,14 +471,16 @@ r.us = { built: true };
     await wait(900);
     v.play().catch(() => {});
     await wait(600);
-    // 1. Reddit video centered, Redgifs peeking at bottom -> Reddit video plays, Redgifs stays unloaded
+    // 1. Reddit video centered, Redgifs peeking at bottom -> Reddit video plays, Redgifs stays unloaded & hidden (no white box)
     const vidWinsRg = rg.getAttribute('src');
+    const vidWinsRgHidden = rg.style.visibility;
     const vidWinsPlaying = !v.paused;
-    // 2. Move Redgifs to center, Reddit video to top edge (mostly out) -> Redgifs loads, Reddit video pauses
+    // 2. Move Redgifs to center, Reddit video to top edge (mostly out) -> Redgifs loads & visible, Reddit video pauses
     vHost.style.top = '-340px';
     rg.style.top = '180px';
     await wait(800);
     const rgWinsSrc = rg.getAttribute('src');
+    const rgWinsVis = rg.style.visibility;
     const rgWinsVidPaused = v.paused;
     // 3. Scroll Redgifs mostly past top edge (only 100px / 25% left visible) -> Redgifs unloads immediately
     rg.style.top = '-300px';
@@ -495,7 +497,7 @@ r.us = { built: true };
     // 5. Non-media iframe (recaptcha) is never touched
     const capSrc = cap.getAttribute('src');
     vHost.remove(); rg.remove(); yt.remove(); cap.remove();
-    return { vidWinsRg, vidWinsPlaying, rgWinsSrc, rgWinsVidPaused, rgEdgeUnloaded, ytOff, ytOn, ytEdge, capSrc };
+    return { vidWinsRg, vidWinsRgHidden, vidWinsPlaying, rgWinsSrc, rgWinsVis, rgWinsVidPaused, rgEdgeUnloaded, ytOff, ytOn, ytEdge, capSrc };
   }, CLIP);
   // Feed scroll guard: on a fresh feed load (e.g. Firefox waking an unloaded tab), scrollRestoration is manual
   // and programmatic scroll jumps down before user input are blocked; after user wheel input, scrolling works.
@@ -808,7 +810,7 @@ const checks = {
   'userscript: a redgifs post with no API data opens the redgifs player, not Reddit\'s silent preview': /^https:\/\/www\.redgifs\.com\/ifr\/tremendousthoughtfulneonrainbowfish/.test(r.us.redgifs?.iframe || '') && !r.us.redgifs.video,
   'userscript: a provider player is mounted only in view (no audio from an embed behind you)': r.us.lazy?.off === '' && r.us.lazy.below === 'about:blank' && r.us.lazy.behind === 'about:blank' && /^https:\/\/www\.redgifs\.com\/ifr\//.test(r.us.lazy?.on || ''),
   'userscript: feed Redgifs frames unload offscreen and behind the lightbox, including src restarts': (f => f && f.off === 'about:blank' && f.restarted === 'about:blank' && f.behind === 'about:blank' && f.below === 'about:blank' && f.on === f.restored && f.disabled === f.on && f.enabled === 'about:blank' && /redgifs/.test(f.on) && f.embedlyOff === 'about:blank' && /embedly\.com/.test(f.embedlyOn))(r.us.feedFrame),
-  'userscript: viewport focus pauses competing Redgifs/YouTube iframes, unloads <35% visible, ignores recaptcha': (f => f && f.vidWinsRg === 'about:blank' && f.vidWinsPlaying && /redgifs/.test(f.rgWinsSrc) && f.rgWinsVidPaused && f.rgEdgeUnloaded === 'about:blank' && f.ytOff === 'about:blank' && /youtube\.com/.test(f.ytOn) && f.ytEdge === 'about:blank' && /recaptcha/.test(f.capSrc))(r.us.focusAware),
+  'userscript: viewport focus pauses competing Redgifs/YouTube iframes, unloads <35% visible, ignores recaptcha': (f => f && f.vidWinsRg === 'about:blank' && f.vidWinsRgHidden === 'hidden' && f.vidWinsPlaying && /redgifs/.test(f.rgWinsSrc) && f.rgWinsVis === '' && f.rgWinsVidPaused && f.rgEdgeUnloaded === 'about:blank' && f.ytOff === 'about:blank' && /youtube\.com/.test(f.ytOn) && f.ytEdge === 'about:blank' && /recaptcha/.test(f.capSrc))(r.us.focusAware),
   'userscript: feed scroll guard blocks auto-scroll on load/wake until user scrolls': (s => s && s.rest === 'manual' && s.blockedOnLoad === 0 && s.blockedOnWake === 0 && s.afterUserWheel >= 400)(r.us.scrollGuard),
   'userscript: an embedded player has a reload button for a dead provider': r.us.redgifs?.reload === true,
   'userscript: a page player\'s play() out of view waits, plays in view, pauses as it leaves and comes back (open shadow root)': (o => o && !o.aOff && o.aIn && !o.aLeft && o.aBack)(r.us.offscreen),

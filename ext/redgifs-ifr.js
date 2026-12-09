@@ -21,11 +21,30 @@
   let userMuted = false;
   let parentPaused = false;
   let userPaused = false;
+  let activeVideo = null;
   let lastClickAt = 0;
   const recentClick = () => Date.now() - lastClickAt < 1000;
   window.addEventListener('pointerdown', e => { if (e.isTrusted) lastClickAt = Date.now(); }, true);
   window.addEventListener('keydown', e => { if (e.isTrusted) lastClickAt = Date.now(); }, true);
-  try { window.parent.postMessage({ bbRgReady: true }, '*'); } catch {}
+  const announceReady = () => { try { window.parent.postMessage({ bbRgReady: true }, '*'); } catch {} };
+  // Register parent coordinator listener at document_start so bbRgPause/bbRgPing work BEFORE <video> mounts.
+  window.addEventListener('message', e => {
+    const d = e.data;
+    if (!d || typeof d !== 'object') return;
+    if (d.bbRgPing) announceReady();
+    if (d.bbRgPause) {
+      parentPaused = true;
+      if (activeVideo && !activeVideo.paused) activeVideo.pause();
+    } else if (d.bbRgResume) {
+      parentPaused = false;
+      if (activeVideo && cfg.videoMode !== 'off' && !userPaused && !document.hidden && activeVideo.paused) {
+        applyAudio(activeVideo);
+        if (activeVideo.paused) activeVideo.play().catch(() => {});
+      }
+    }
+  });
+  announceReady();
+  document.addEventListener('DOMContentLoaded', announceReady, { once: true });
 
   function parseRedditMirror(entry) {
     try {
@@ -227,11 +246,13 @@
   function enhance(video) {
     if (video._bbRg) { mountUi(video); return; }
     video._bbRg = true;
+    activeVideo = video;
+    announceReady();
     injectCss();
     mountUi(video);
 
     video.loop = cfg.videoLoop !== false;
-    if (cfg.videoMode === 'off') {
+    if (cfg.videoMode === 'off' || parentPaused) {
       video.autoplay = false;
       if (!video.paused) video.pause();
     } else {
@@ -259,20 +280,6 @@
     }
 
     const pauseNow = () => { if (!video.paused) video.pause(); };
-    // Always honor parent focus pause/resume messages from Reddit's video coordinator
-    window.addEventListener('message', e => {
-      if (!e.data || typeof e.data !== 'object') return;
-      if (e.data.bbRgPause) {
-        parentPaused = true;
-        pauseNow();
-      } else if (e.data.bbRgResume) {
-        parentPaused = false;
-        if (cfg.videoMode !== 'off' && !userPaused && !document.hidden && video.paused) {
-          applyAudio(video);
-          if (video.paused) video.play().catch(() => {});
-        }
-      }
-    });
     video.addEventListener('play', () => {
       if (parentPaused) {
         if (recentClick()) {
