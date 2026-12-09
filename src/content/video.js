@@ -19,21 +19,24 @@
       else if (!v.paused && document.pictureInPictureElement !== v) { awayPaused.add(v); v.pause(); }
     }
     if (RBE.ext && RBE.ext.send) RBE.ext.send({ type: 'bb-pause-frames' });
-    for (const f of frameSrc.keys()) { try { f.contentWindow?.postMessage({ bbRgPause: true }, '*'); } catch {} }
+    for (const f of frameSrc.keys()) pauseFrameNow(f);
   };
   const resumeAway = () => {
-    if (away() || !awayPaused.size) return;
-    const list = [...awayPaused];
-    awayPaused.clear();
-    const s = RBE.settings;
-    const lbOpen = document.documentElement.hasAttribute('data-rbe-lb');
-    for (const v of list) {
-      if (!v.isConnected || !v.paused || v.ended || v.dataset.rbeUserPaused) continue;
-      if (lbOpen && !v.dataset.rbeOwn && !v.closest('.rbe-root')) continue;
-      if (s.videoPauseOffscreen && outOfView(v)) continue;
-      if (v.dataset.rbeOwn) tryPlay(v);
-      else v.play().catch(() => {});
+    if (away()) return;
+    if (awayPaused.size) {
+      const list = [...awayPaused];
+      awayPaused.clear();
+      const s = RBE.settings;
+      const lbOpen = document.documentElement.hasAttribute('data-rbe-lb');
+      for (const v of list) {
+        if (!v.isConnected || !v.paused || v.ended || v.dataset.rbeUserPaused) continue;
+        if (lbOpen && !v.dataset.rbeOwn && !v.closest('.rbe-root')) continue;
+        if (s.videoPauseOffscreen && (outOfView(v) || v.dataset.rbeYield === '1')) continue;
+        if (v.dataset.rbeOwn) tryPlay(v);
+        else v.play().catch(() => {});
+      }
     }
+    scheduleFocus();
   };
   document.addEventListener('visibilitychange', () => { if (document.hidden) pauseAway(); else resumeAway(); });
   addEventListener('blur', () => setTimeout(() => { if (!document.hasFocus()) { blurred = true; pauseAway(); } }));
@@ -74,10 +77,25 @@
     return r.bottom <= 0 || r.top >= innerHeight || r.right <= 0 || r.left >= innerWidth;
   };
   const outOfView = v => v._rbeInView === false || (v._rbeInView === undefined && outside(v));
+  const visibilityInfo = el => {
+    if (!el || !el.isConnected) return { inView: false, eligible: false, ratio: 0, visH: 0, dist: Infinity, w: 0, h: 0 };
+    const r = rectOf(el);
+    if (!r) return { inView: false, eligible: false, ratio: 0, visH: 0, dist: Infinity, w: 0, h: 0 };
+    const vw = innerWidth || 1, vh = innerHeight || 1;
+    const visW = Math.max(0, Math.min(vw, r.right) - Math.max(0, r.left));
+    const visH = Math.max(0, Math.min(vh, r.bottom) - Math.max(0, r.top));
+    const ratio = (r.height > 0 && visW > 0) ? visH / r.height : 0;
+    const dist = Math.abs((r.top + r.bottom) / 2 - vh / 2);
+    const inView = visH > 0 && visW > 0;
+    // Require >= 35% of the player in view (or >= 45% of viewport height for tall embeds) to be the active media
+    const eligible = visW > 0 && (ratio >= 0.35 || visH >= vh * 0.45);
+    return { inView, eligible, ratio, visH, dist, w: r.width, h: r.height };
+  };
 
   const seen = new WeakSet();
   const io = new IntersectionObserver(entries => {
     const s = RBE.settings;
+    let feedChanged = false;
     for (const e of entries) {
       const v = e.target;
       v._rbeInView = e.isIntersecting;
@@ -86,6 +104,8 @@
         else if (!v._rbeSeen && !v.paused) { v.pause(); delete v.dataset.rbeStarted; continue; }   // started before we knew it is out of view
         // our own video that wanted to autoplay but was out of view (lightbox strip, long viewer): start it now
         if (e.isIntersecting && v.dataset.rbeWantPlay && !v.dataset.rbeStarted && !away()) { tryPlay(v); continue; }
+      } else {
+        feedChanged = true;
       }
       if (!e.isIntersecting) {
         // Playing as it leaves counts as playing even when we missed its 'playing' (an autoplay attribute that
@@ -96,13 +116,14 @@
         // come back when it returns — unless the user paused it on purpose.
         if (s.videoPauseOffscreen && v._rbePlaying && !v.dataset.rbeUserPaused) v.dataset.rbePausedOffscreen = '1';
         else delete v.dataset.rbePausedOffscreen;
-      } else if (e.isIntersecting && v.dataset.rbePausedOffscreen && s.videoMode !== 'off' && !away()) {
+      } else if (e.isIntersecting && v.dataset.rbePausedOffscreen && s.videoMode !== 'off' && !away() && v.dataset.rbeYield !== '1') {
         delete v.dataset.rbePausedOffscreen;
         v._rbePlaying = true;
         v.play().catch(() => {});
       }
     }
-  }, { threshold: 0.15 });
+    if (feedChanged) reconcileFocus();
+  }, { threshold: [0, 0.15, 0.35, 0.5] });
 
   function syncLoop(v) {
     if (v.dataset.rbeOwn && v.dataset.rbeSilent) return;   // GIFs in lightbox always loop
@@ -135,7 +156,7 @@
       // after buffering or a re-mount, hls.js once its stream is ready): pause it and let it start when it comes
       // in. The observer only acts when a video crosses the edge, so without this it would play out of sight.
       // main-world.js already holds back play() calls like these; this catches starts that never call play().
-      if (s.videoPauseOffscreen && outOfView(v) && !userOn(v) && document.pictureInPictureElement !== v) {
+      if (s.videoPauseOffscreen && (outOfView(v) || v.dataset.rbeYield === '1') && !userOn(v) && document.pictureInPictureElement !== v) {
         v.pause();
         v.dataset.rbePausedOffscreen = '1';
         return;
@@ -145,6 +166,8 @@
       if (document.documentElement.hasAttribute('data-rbe-lb') && !v.dataset.rbeOwn && !v.closest('.rbe-root')) { v.pause(); return; }
       if (s.videoMode === 'off' && !gesture() && !v.dataset.rbeAllowed) v.pause();
       if (gesture()) v.dataset.rbeAllowed = '1';
+      if (userOn(v) && !v.dataset.rbeOwn && !v.closest?.('.rbe-root')) { userFocusEl = v; delete v.dataset.rbeYield; }
+      if (!v.dataset.rbeOwn && !v.closest?.('.rbe-root')) scheduleFocus();
     });
   }
 
@@ -192,25 +215,169 @@
     noteAudio(v);
   };
 
-  // Cross-origin players cannot be paused from Reddit: unload them outside the viewport.
+  // Cross-origin players cannot be paused directly from Reddit: coordinate a single active feed media item
+  // (across Reddit <video>s and embedded <iframe>s like Redgifs, YouTube, Streamable, Embedly, …) so peeking
+  // iframes never play over a Reddit video in view and stop immediately once scrolled past.
   const frameSrc = new Map(), frameVisible = new WeakMap(), feedFrames = new WeakSet(), frameObservers = new WeakMap();
+  const rgReadyFrames = new WeakSet();
+  let activeFeedEl = null, userFocusEl = null, focusRaf = 0;
+
+  function pauseFrameNow(f) {
+    const w = f.contentWindow;
+    if (!w) return;
+    const src = frameSrc.get(f) || f.getAttribute('src') || '';
+    try { w.postMessage({ bbRgPause: true }, '*'); } catch {}
+    if (/youtube(?:-nocookie)?\.com/i.test(src)) {
+      try { w.postMessage('{"event":"command","func":"pauseVideo","args":""}', '*'); } catch {}
+    } else if (/vimeo\.com/i.test(src)) {
+      try { w.postMessage('{"method":"pause"}', '*'); } catch {}
+    }
+  }
+  function resumeFrameNow(f) {
+    try { f.contentWindow?.postMessage({ bbRgResume: true }, '*'); } catch {}
+  }
+
+  window.addEventListener('message', e => {
+    const d = e.data;
+    if (!d || typeof d !== 'object' || (!d.bbRgReady && !d.bbRgUserPlay)) return;
+    for (const f of frameSrc.keys()) {
+      if (f.contentWindow !== e.source) continue;
+      if (d.bbRgReady) {
+        rgReadyFrames.add(f);
+        if (feedFrames.has(f) && RBE.settings.videoPauseOffscreen && f !== activeFeedEl) pauseFrameNow(f);
+      }
+      if (d.bbRgUserPlay && feedFrames.has(f)) {
+        userFocusEl = f;
+        reconcileFocus();
+      }
+      break;
+    }
+  });
+
   function syncFrame(f) {
     const src = frameSrc.get(f);
     if (!src) return;
     const feed = feedFrames.has(f);
-    const visible = !frameIO || (feed && !RBE.settings.videoPauseOffscreen) || frameVisible.get(f);
     const behindLightbox = document.documentElement.hasAttribute('data-rbe-lb') && !f.closest('.rbe-lb');
-    const wanted = visible && !behindLightbox ? src : 'about:blank';
     const current = f.getAttribute('src') || '';
-    if (current !== wanted && (current || wanted !== 'about:blank')) f.src = wanted;
+    if (!feed) {
+      const visible = !frameIO || frameVisible.get(f);
+      const wanted = visible && !behindLightbox ? src : 'about:blank';
+      if (current !== wanted && (current || wanted !== 'about:blank')) f.src = wanted;
+      return;
+    }
+    if (!RBE.settings.videoPauseOffscreen) {
+      const wanted = behindLightbox ? 'about:blank' : src;
+      if (current !== wanted && (current || wanted !== 'about:blank')) f.src = wanted;
+      return;
+    }
+    const isWinner = !behindLightbox && !away() && f === activeFeedEl;
+    if (isWinner) {
+      if (current !== src) f.src = src;
+      else if (rgReadyFrames.has(f)) resumeFrameNow(f);
+      return;
+    }
+    const info = visibilityInfo(f);
+    // In extension mode, an already-loaded Redgifs frame that is still partially visible can be paused cleanly
+    // via postMessage without flashing blank; once wholly offscreen (or unloaded / non-Redgifs / userscript),
+    // unload to about:blank so playback and audio stop immediately.
+    if (!behindLightbox && info.inView && rgReadyFrames.has(f) && current === src) {
+      pauseFrameNow(f);
+      return;
+    }
+    if (current && current !== 'about:blank') pauseFrameNow(f);
+    if (current !== 'about:blank' && current) f.src = 'about:blank';
   }
+
+  function reconcileFocus() {
+    focusRaf = 0;
+    const s = RBE.settings;
+    const lbOpen = document.documentElement.hasAttribute('data-rbe-lb');
+    if (!s.videoPauseOffscreen) {
+      activeFeedEl = null;
+      for (const v of known) {
+        if (v.isConnected && v.dataset.rbeYield) delete v.dataset.rbeYield;
+      }
+      for (const f of frameSrc.keys()) if (feedFrames.has(f)) syncFrame(f);
+      return;
+    }
+    if (lbOpen || away()) {
+      activeFeedEl = null;
+      for (const f of frameSrc.keys()) if (feedFrames.has(f)) syncFrame(f);
+      return;
+    }
+
+    const candidates = [];
+    for (const v of known) {
+      if (!v.isConnected) { known.delete(v); continue; }
+      if (v.dataset.rbeOwn || v.closest?.('.rbe-root')) continue;
+      const info = visibilityInfo(v);
+      if (info.w < 80 || info.h < 80) continue; // ignore hidden/tiny preview videos (e.g. shreddit-preview-video-lazy)
+      candidates.push({ el: v, kind: 'video', info });
+    }
+    for (const f of frameSrc.keys()) {
+      if (!f.isConnected) { forgetFrame(f); continue; }
+      if (!feedFrames.has(f)) continue;
+      candidates.push({ el: f, kind: 'frame', info: visibilityInfo(f) });
+    }
+
+    if (userFocusEl && (!userFocusEl.isConnected || !visibilityInfo(userFocusEl).eligible)) userFocusEl = null;
+
+    let winner = null, bestScore = -Infinity;
+    for (const c of candidates) {
+      if (!c.info.eligible) continue;
+      if (c.el === userFocusEl) { winner = c.el; break; }
+      const score = Math.min(1, c.info.ratio) * 1000 - c.info.dist + (c.el === activeFeedEl && c.info.ratio >= 0.45 ? 80 : 0);
+      if (score > bestScore) { bestScore = score; winner = c.el; }
+    }
+    activeFeedEl = winner;
+
+    for (const c of candidates) {
+      if (c.kind !== 'video') continue;
+      const v = c.el;
+      if (v === winner) {
+        if (v.dataset.rbeYield) delete v.dataset.rbeYield;
+        if ((v.dataset.rbePausedFocus || v.dataset.rbePausedOffscreen) && s.videoMode !== 'off' && !v.dataset.rbeUserPaused) {
+          delete v.dataset.rbePausedFocus;
+          delete v.dataset.rbePausedOffscreen;
+          v._rbePlaying = true;
+          v.play().catch(() => {});
+        }
+      } else if (winner && winner !== v) {
+        if (v.dataset.rbeYield !== '1') v.dataset.rbeYield = '1';
+        if (!v.paused && document.pictureInPictureElement !== v && !userOn(v)) {
+          if (!v.dataset.rbeUserPaused) v._rbePlaying = true;
+          v.pause();
+          if (v._rbePlaying && !v.dataset.rbeUserPaused) v.dataset.rbePausedFocus = '1';
+        }
+      } else if (v.dataset.rbeYield) {
+        delete v.dataset.rbeYield;
+      }
+    }
+    for (const f of frameSrc.keys()) if (feedFrames.has(f)) syncFrame(f);
+  }
+  function scheduleFocus() {
+    if (focusRaf) return;
+    focusRaf = requestAnimationFrame(reconcileFocus);
+  }
+  window.addEventListener('scroll', scheduleFocus, { passive: true });
+  window.addEventListener('resize', scheduleFocus, { passive: true });
+
   const frameIO = typeof IntersectionObserver === 'function' && new IntersectionObserver(entries => {
-    for (const e of entries) { frameVisible.set(e.target, e.isIntersecting); syncFrame(e.target); }
-  }, { threshold: 0.15 });
+    let feedChanged = false;
+    for (const e of entries) {
+      frameVisible.set(e.target, e.isIntersecting);
+      if (feedFrames.has(e.target)) feedChanged = true;
+      else syncFrame(e.target);
+    }
+    if (feedChanged) reconcileFocus();
+  }, { threshold: [0, 0.15, 0.35, 0.5] });
   function forgetFrame(f) {
     frameIO?.unobserve(f);
     frameObservers.get(f)?.disconnect();
     frameObservers.delete(f); frameSrc.delete(f); frameVisible.delete(f); feedFrames.delete(f);
+    if (activeFeedEl === f) activeFeedEl = null;
+    if (userFocusEl === f) userFocusEl = null;
   }
   RBE.lazyFrame = function (frame, src = '') {
     if (!src) return frame;
@@ -231,27 +398,38 @@
     } catch {}
     return false;
   }
-  function redgifsFrame(f) {
-    return isRedgifsUrl(f.src);
+  const NON_MEDIA_HOST = /(^|\.)(google\.com|gstatic\.com|hcaptcha\.com|challenges\.cloudflare\.com|stripe\.com|recaptcha\.net)$/i;
+  const MEDIA_HOST = /(^|\.)(redgifs\.com|embedly\.com|youtube\.com|youtube-nocookie\.com|streamable\.com|vimeo\.com|twitch\.tv|giphy\.com|imgur\.com|tiktok\.com|dailymotion\.com|medal\.tv|rumble\.com|coub\.com|embed\.reddit\.com)$/i;
+  function isMediaFeedFrame(f) {
+    if (f.closest?.('.rbe-root')) return false;
+    const raw = f.getAttribute('src') || '';
+    if (!raw || raw === 'about:blank') return false;
+    let u;
+    try { u = new URL(raw, location.href); } catch { return false; }
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return false;
+    if (NON_MEDIA_HOST.test(u.hostname)) return false;
+    if (isRedgifsUrl(u.href) || MEDIA_HOST.test(u.hostname)) return true;
+    const rootHost = f.getRootNode?.()?.host;
+    return !!(f.closest?.('shreddit-embed') || rootHost?.tagName === 'SHREDDIT-EMBED');
   }
   function guardFeedFrame(f) {
-    if (frameSrc.has(f) || !redgifsFrame(f)) return;
+    if (frameSrc.has(f) || !isMediaFeedFrame(f)) return;
     feedFrames.add(f);
     RBE.lazyFrame(f, f.src);
     // Reddit can restore src without inserting a new node. Keep that from restarting hidden audio.
     const observer = new MutationObserver(() => {
       if (f.getAttribute('src') !== 'about:blank') {
-        if (!redgifsFrame(f)) { forgetFrame(f); return; }
+        if (!isMediaFeedFrame(f)) { forgetFrame(f); return; }
         frameSrc.set(f, f.src);
       }
-      syncFrame(f);
+      reconcileFocus();
     });
     frameObservers.set(f, observer);
     observer.observe(f, { attributes: true, attributeFilter: ['src'] });
-    syncFrame(f);
+    reconcileFocus();
   }
-  RBE.onSettings(() => { scan(document); for (const f of frameSrc.keys()) syncFrame(f); });
-  new MutationObserver(() => { for (const f of frameSrc.keys()) syncFrame(f); })
+  RBE.onSettings(() => { scan(document); reconcileFocus(); for (const f of frameSrc.keys()) if (!feedFrames.has(f)) syncFrame(f); });
+  new MutationObserver(() => { reconcileFocus(); for (const f of frameSrc.keys()) if (!feedFrames.has(f)) syncFrame(f); })
     .observe(document.documentElement, { attributes: true, attributeFilter: ['data-rbe-lb'] });
   // Reload a provider player: their API is flaky (the same call answers 401, then 200), so a fresh frame often
   // brings the video back without closing the lightbox.

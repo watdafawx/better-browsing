@@ -19,6 +19,13 @@
   let cfg = { redgifsTweaks: true, videoMode: 'volume', videoVolume: 10, redgifsVolume: 20, videoLoop: true, videoPauseOffscreen: true, videoPauseOnHide: true };
   let prefs = { volume: null, hd: true };
   let userMuted = false;
+  let parentPaused = false;
+  let userPaused = false;
+  let lastClickAt = 0;
+  const recentClick = () => Date.now() - lastClickAt < 1000;
+  window.addEventListener('pointerdown', e => { if (e.isTrusted) lastClickAt = Date.now(); }, true);
+  window.addEventListener('keydown', e => { if (e.isTrusted) lastClickAt = Date.now(); }, true);
+  try { window.parent.postMessage({ bbRgReady: true }, '*'); } catch {}
 
   function parseRedditMirror(entry) {
     try {
@@ -83,12 +90,12 @@
     const offBtn = document.querySelector('.SoundButton[aria-label="Sound Off"], .soundOff, [aria-label="Sound Off"]');
     if (offBtn) offBtn.click();
     if (video.muted) video.muted = false;
-    if (cfg.videoMode !== 'off' && video.paused) {
+    if (cfg.videoMode !== 'off' && !parentPaused && !userPaused && video.paused) {
       video.play().catch(err => {
         if (err && err.name === 'NotAllowedError') {
           waitingSound = true;
           video.muted = true;
-          video.play().catch(() => {});
+          if (!parentPaused && !userPaused) video.play().catch(() => {});
         }
       });
     }
@@ -104,7 +111,7 @@
       // Never unmute before the browser allows audible autoplay — Chrome pauses the video asynchronously
       if (!canSound(video)) {
         waitingSound = true;
-        if (video.paused && cfg.videoMode !== 'off') { video.muted = true; video.play().catch(() => {}); }
+        if (video.paused && cfg.videoMode !== 'off' && !parentPaused && !userPaused) { video.muted = true; video.play().catch(() => {}); }
         return;
       }
       waitingSound = false;
@@ -121,8 +128,15 @@
         if (e.target.closest('.sidebar, button, input, .bb-rg-vol, .bb-rg-dl')) return;
         e.preventDefault();
         e.stopImmediatePropagation();
-        if (video.paused) video.play().catch(() => {});
-        else video.pause();
+        if (video.paused) {
+          parentPaused = false;
+          userPaused = false;
+          try { window.parent.postMessage({ bbRgUserPlay: true }, '*'); } catch {}
+          video.play().catch(() => {});
+        } else {
+          userPaused = true;
+          video.pause();
+        }
       }, true);
     }
 
@@ -244,11 +258,35 @@
       });
     }
 
+    const pauseNow = () => { if (!video.paused) video.pause(); };
+    // Always honor parent focus pause/resume messages from Reddit's video coordinator
+    window.addEventListener('message', e => {
+      if (!e.data || typeof e.data !== 'object') return;
+      if (e.data.bbRgPause) {
+        parentPaused = true;
+        pauseNow();
+      } else if (e.data.bbRgResume) {
+        parentPaused = false;
+        if (cfg.videoMode !== 'off' && !userPaused && !document.hidden && video.paused) {
+          applyAudio(video);
+          if (video.paused) video.play().catch(() => {});
+        }
+      }
+    });
+    video.addEventListener('play', () => {
+      if (parentPaused) {
+        if (recentClick()) {
+          parentPaused = false;
+          userPaused = false;
+          try { window.parent.postMessage({ bbRgUserPlay: true }, '*'); } catch {}
+        } else {
+          video.pause();
+        }
+      }
+    });
     if (cfg.videoPauseOnHide !== false) {
-      const pauseNow = () => { if (!video.paused) video.pause(); };
       document.addEventListener('visibilitychange', () => { if (document.hidden) pauseNow(); });
       window.addEventListener('blur', () => setTimeout(() => { if (!document.hasFocus()) pauseNow(); }, 60));
-      window.addEventListener('message', e => { if (e.data && e.data.bbRgPause) pauseNow(); });
       if (api.runtime && api.runtime.onMessage) {
         api.runtime.onMessage.addListener(msg => { if (msg && msg.type === 'bb-rg-pause') pauseNow(); });
       }
@@ -272,7 +310,7 @@
     if (cfg.videoPauseOffscreen !== false) {
       new IntersectionObserver(entries => {
         for (const en of entries) if (!en.isIntersecting && !video.paused) video.pause();
-      }, { threshold: 0.2 }).observe(video);
+      }, { threshold: 0.35 }).observe(video);
     }
 
     document.addEventListener('keydown', e => {

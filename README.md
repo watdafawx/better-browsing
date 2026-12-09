@@ -152,7 +152,7 @@ See [CLAUDE.md](CLAUDE.md) for architecture details and invariants.
 
 ### Releasing
 
-- **Firefox extension:** bump `version` in `ext/manifest.base.json`, commit, and run `npm run release:firefox` (or trigger the **Release Firefox Extension** GitHub Action). Signs unlisted on AMO via `web-ext`, generates `updates.json`, and uploads `.xpi` + `updates.json` to the `extension` GitHub release.
+- **Firefox extension:** bump `version` in `ext/manifest.base.json`, push to `main`, and trigger the **Release Firefox Extension** GitHub Action (`.github/workflows/release-firefox.yml`). CI signs unlisted on AMO via `web-ext`, generates `updates.json`, and uploads `.xpi` + `updates.json` to the `extension` GitHub release.
 - **Userscripts:** bump the changed part's `version` (or `userscriptRevision` in `package.json`), commit, and run `npm run release:userscript`.
 
 ## License

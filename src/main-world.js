@@ -4,6 +4,116 @@
   if (window.__rbeMainWorld) return;
   window.__rbeMainWorld = true;
 
+  // ---------- Prevent unwanted auto-scroll on Firefox unloaded-tab wake-up & Reddit auto feed reload ----------
+  // 1. When Firefox wakes an unloaded feed tab, SessionStore / history scroll restoration can jump the fresh
+  //    feed down to the old scrollY before shreddit-feed hydrates. Set scrollRestoration = 'manual' at
+  //    document_start and snap any non-user scroll jump during load back to 0.
+  // 2. When Reddit's background auto-refresh kicks in on visibilitychange (bg-auto-refresh-time-threshold),
+  //    shreddit-feed's reloadFeed / restoreScrollAfterFailedRefresh / DOM replacement can jump scrollY back
+  //    to where it thought it was. Block non-user programmatic jumps down right after wake-up / feed reload.
+  (() => {
+    const isFeedPage = () => !location.hash && !/\/comments\//.test(location.pathname);
+    const lbOpenNow = () => document.documentElement && document.documentElement.hasAttribute('data-rbe-lb');
+    const origScrollTo = window.scrollTo.bind(window);
+    const origScroll = window.scroll.bind(window);
+    const origScrollBy = window.scrollBy.bind(window);
+    const SCROLL_KEYS = new Set(['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp', 'Home', 'End', ' ', 'j', 'k', 'J', 'K']);
+
+    if (isFeedPage()) {
+      try { history.scrollRestoration = 'manual'; } catch {}
+    }
+
+    let userInteracted = false;
+    let userSinceWake = true;
+    let loadGuardUntil = isFeedPage() ? Date.now() + 4500 : 0;
+    let wakeAt = 0;
+    let feedReloadAt = 0;
+    let ownSnap = false;
+
+    const snapTop = () => {
+      if (window.scrollY <= 0) return;
+      ownSnap = true;
+      try { origScrollTo(0, 0); } finally { ownSnap = false; }
+    };
+    const markUser = e => {
+      if (e && e.isTrusted === false) return;
+      if (e && e.type === 'keydown' && !SCROLL_KEYS.has(e.key)) return;
+      userInteracted = true;
+      userSinceWake = true;
+    };
+    ['wheel', 'touchstart', 'pointerdown', 'keydown'].forEach(t =>
+      window.addEventListener(t, markUser, { capture: true, passive: true })
+    );
+
+    const extendLoadGuard = () => {
+      if (isFeedPage() && !userInteracted) {
+        loadGuardUntil = Math.max(loadGuardUntil, Date.now() + 2500);
+        if (window.scrollY > 0 && !lbOpenNow()) snapTop();
+      }
+    };
+    document.addEventListener('DOMContentLoaded', extendLoadGuard, { once: true });
+    window.addEventListener('load', extendLoadGuard, { once: true });
+    window.addEventListener('pageshow', e => {
+      if (!e.persisted && isFeedPage() && !userInteracted) {
+        try { history.scrollRestoration = 'manual'; } catch {}
+        loadGuardUntil = Math.max(loadGuardUntil, Date.now() + 2500);
+        if (window.scrollY > 0 && !lbOpenNow()) snapTop();
+      }
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && isFeedPage()) {
+        wakeAt = Date.now();
+        userSinceWake = false;
+      }
+    });
+    window.addEventListener('scroll', () => {
+      if (ownSnap || lbOpenNow() || !isFeedPage()) return;
+      const now = Date.now();
+      if (!userInteracted && now < loadGuardUntil && window.scrollY > 0) {
+        snapTop();
+        return;
+      }
+      if (!userSinceWake && feedReloadAt && now - feedReloadAt < 5000 && window.scrollY > 100) {
+        snapTop();
+      }
+    }, { passive: true });
+
+    const targetTopOf = (args, isBy) => {
+      let y = null;
+      if (args.length === 1 && args[0] && typeof args[0] === 'object') {
+        if (typeof args[0].top === 'number') y = args[0].top;
+      } else if (args.length >= 2 && typeof args[1] === 'number') {
+        y = args[1];
+      }
+      if (y === null || !Number.isFinite(y)) return null;
+      return isBy ? window.scrollY + y : y;
+    };
+    const guardScrollCall = (orig, isBy) => function () {
+      if (!ownSnap && !lbOpenNow() && isFeedPage()) {
+        const now = Date.now();
+        const targetTop = targetTopOf(arguments, isBy);
+        if (targetTop !== null) {
+          if (!userInteracted && now < loadGuardUntil && targetTop > 0) return;
+          const inWake = !userSinceWake && (now - wakeAt < 8000 || (feedReloadAt && now - feedReloadAt < 5000));
+          if (inWake) {
+            // Reddit's reloadFeed scrolls up to top of shreddit-feed on automatic background refresh:
+            // snap cleanly to 0 and guard against subsequent restoreScrollAfterFailedRefresh / anchoring jumps.
+            if (isBy && targetTop <= 100 && window.scrollY > 100) {
+              feedReloadAt = now;
+              snapTop();
+              return;
+            }
+            if (targetTop > 100) return;
+          }
+        }
+      }
+      return orig.apply(this, arguments);
+    };
+    window.scrollTo = guardScrollCall(origScrollTo, false);
+    window.scroll = guardScrollCall(origScroll, false);
+    window.scrollBy = guardScrollCall(origScrollBy, true);
+  })();
+
   const P = HTMLMediaElement.prototype;
   const origPlay = P.play;
   const mutedDesc = Object.getOwnPropertyDescriptor(P, 'muted');
@@ -126,9 +236,10 @@
     for (const e of entries) {
       const v = e.target;
       if (e.isIntersecting) {
-        const go = held.delete(v) || resume.has(v);
-        resume.delete(v);
-        if (!closed.has(v)) viewIO.unobserve(v);
+        const yielded = v.dataset.rbeYield === '1';
+        const go = !yielded && (held.delete(v) || resume.has(v));
+        if (!yielded) resume.delete(v);
+        if (!closed.has(v) && !yielded) viewIO.unobserve(v);
         if (go && v.isConnected && v.paused) v.play().catch(() => {});
       } else if (closed.has(v) && off && !v.paused) { v.pause(); resume.add(v); }
     }
@@ -142,7 +253,7 @@
   }
   function guardStart(v, allowUser = true) {
     if (behindLb(v)) { v.pause(); return; }
-    if (cfg().off && outside(v) && (!allowUser || !userOn(v)) && document.pictureInPictureElement !== v) { v.pause(); resume.add(v); viewIO.observe(v); }
+    if (cfg().off && (outside(v) || v.dataset.rbeYield === '1') && (!allowUser || !userOn(v)) && document.pictureInPictureElement !== v) { v.pause(); resume.add(v); viewIO.observe(v); }
   }
   // Native autoplay bypasses play(), and media events never leave a shadow root.
   // Listen when roots are created so closed players are covered before their first start.
@@ -169,7 +280,7 @@
       if (played.size > 40) for (const v of played) if (!v.isConnected) played.delete(v);
       played.add(this);
       if (closedRoot(this)) trackClosed(this);
-      if (cfg().off && this.paused && outside(this) && !userOn(this)) {
+      if (cfg().off && this.paused && (outside(this) || this.dataset.rbeYield === '1') && !userOn(this)) {
         held.add(this);
         viewIO.observe(this);
         return Promise.resolve();

@@ -55,10 +55,10 @@ const fixtures = async route => {
   if (u.pathname.endsWith('.m3u8')) return route.fulfill({ status: 404, body: '' });
   if (u.pathname.endsWith('.mp4')) return route.fulfill({ status: 404, body: '' });
   if (u.pathname.startsWith('/r/test')) return route.fulfill({ status: 200, contentType: 'text/html', body: feed });
-  if (/redgifs\.com$|embedly\.com$/.test(u.hostname)) return route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><p>redgifs player</p>' });
+  if (/redgifs\.com$|embedly\.com$|youtube\.com$|streamable\.com$|google\.com$/.test(u.hostname)) return route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><p>embed player</p>' });
   return route.fulfill({ status: 404, body: '' });
 };
-await ctx.route(/reddit\.com|redd\.it|redditstatic|redgifs\.com|embedly\.com/, fixtures);
+await ctx.route(/reddit\.com|redd\.it|redditstatic|redgifs\.com|embedly\.com|youtube\.com|streamable\.com|google\.com/, fixtures);
 
 const logs = [];
 const page = await ctx.newPage();
@@ -274,7 +274,7 @@ r.us = { built: true };
   r.us.browser = FF ? 'firefox' : 'chromium';
   const b2 = await bt.launch(launchOpts);
   const c2 = await b2.newContext({ viewport: { width: 1400, height: 900 } });
-  await c2.route(/reddit\.com|redd\.it|redditstatic|redgifs\.com|embedly\.com/, fixtures);
+  await c2.route(/reddit\.com|redd\.it|redditstatic|redgifs\.com|embedly\.com|youtube\.com|streamable\.com|google\.com/, fixtures);
   await c2.addInitScript({ path: usFile });
   const p2 = await c2.newPage();
   const usLogs = [];
@@ -449,6 +449,81 @@ r.us = { built: true };
     em.remove();
     return { off, restarted, on, behind, restored, below, disabled, enabled, embedlyOff, embedlyOn };
   });
+  // Viewport focus awareness: a peeking Redgifs or other media iframe does not play while a Reddit video is in view,
+  // unloads once scrolled mostly out of view (<35%), and non-media iframes (recaptcha) are untouched.
+  r.us.focusAware = await p2.evaluate(async CLIP => {
+    const wait = (ms = 700) => new Promise(r => setTimeout(r, ms));
+    const vHost = document.createElement('shreddit-player');
+    vHost.style.cssText = 'position:fixed;left:0;top:150px;width:400px;height:400px;display:block;z-index:5';
+    const vRoot = vHost.attachShadow({ mode: 'open' });
+    vRoot.innerHTML = `<video muted playsinline loop src="${CLIP}" style="width:400px;height:400px"></video>`;
+    const v = vRoot.querySelector('video');
+    const rg = document.createElement('iframe');
+    rg.style.cssText = 'position:fixed;left:0;top:680px;width:400px;height:400px;z-index:4';
+    rg.src = 'https://www.redgifs.com/ifr/focusfixture';
+    const yt = document.createElement('iframe');
+    yt.style.cssText = 'position:fixed;left:0;top:5000px;width:400px;height:300px;z-index:4';
+    yt.src = 'https://www.youtube.com/embed/focusyt';
+    const cap = document.createElement('iframe');
+    cap.style.cssText = 'position:fixed;left:0;top:5000px;width:120px;height:60px';
+    cap.src = 'https://www.google.com/recaptcha/enterprise/anchor?k=test';
+    document.body.append(vHost, rg, yt, cap);
+    await wait(900);
+    v.play().catch(() => {});
+    await wait(600);
+    // 1. Reddit video centered, Redgifs peeking at bottom -> Reddit video plays, Redgifs stays unloaded
+    const vidWinsRg = rg.getAttribute('src');
+    const vidWinsPlaying = !v.paused;
+    // 2. Move Redgifs to center, Reddit video to top edge (mostly out) -> Redgifs loads, Reddit video pauses
+    vHost.style.top = '-340px';
+    rg.style.top = '180px';
+    await wait(800);
+    const rgWinsSrc = rg.getAttribute('src');
+    const rgWinsVidPaused = v.paused;
+    // 3. Scroll Redgifs mostly past top edge (only 100px / 25% left visible) -> Redgifs unloads immediately
+    rg.style.top = '-300px';
+    await wait(700);
+    const rgEdgeUnloaded = rg.getAttribute('src');
+    // 4. Other iframe (YouTube) offscreen vs centered in view
+    const ytOff = yt.getAttribute('src');
+    yt.style.top = '200px';
+    await wait(700);
+    const ytOn = yt.getAttribute('src');
+    yt.style.top = '-240px';
+    await wait(700);
+    const ytEdge = yt.getAttribute('src');
+    // 5. Non-media iframe (recaptcha) is never touched
+    const capSrc = cap.getAttribute('src');
+    vHost.remove(); rg.remove(); yt.remove(); cap.remove();
+    return { vidWinsRg, vidWinsPlaying, rgWinsSrc, rgWinsVidPaused, rgEdgeUnloaded, ytOff, ytOn, ytEdge, capSrc };
+  }, CLIP);
+  // Feed scroll guard: on a fresh feed load (e.g. Firefox waking an unloaded tab), scrollRestoration is manual
+  // and programmatic scroll jumps down before user input are blocked; after user wheel input, scrolling works.
+  {
+    const sp = await c2.newPage();
+    await sp.goto('https://www.reddit.com/r/test/');
+    await sp.waitForFunction(() => !!window.__rbeMainWorld);
+    r.us.scrollGuard = await sp.evaluate(async () => {
+      const rest = history.scrollRestoration;
+      window.scrollTo(0, 1200);
+      await new Promise(r => setTimeout(r, 100));
+      const blockedOnLoad = window.scrollY;
+      // Simulate tab wake-up + Reddit auto-reload failure trying to restore old scroll position
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => false });
+      document.dispatchEvent(new Event('visibilitychange'));
+      window.scrollTo({ top: 1400, behavior: 'instant' });
+      await new Promise(r => setTimeout(r, 100));
+      const blockedOnWake = window.scrollY;
+      return { rest, blockedOnLoad, blockedOnWake };
+    });
+    await sp.mouse.wheel(0, 300);
+    await sp.waitForTimeout(150);
+    r.us.scrollGuard.afterUserWheel = await sp.evaluate(() => {
+      window.scrollTo(0, 500);
+      return window.scrollY;
+    });
+    await sp.close();
+  }
   // Videos out of view: nothing plays while wholly outside the viewport, and what the page wanted playing
   // starts when it comes in. Real clips, players in open and closed shadow roots, the ways Reddit's players
   // start a video without our offscreen observer seeing an edge crossing.
@@ -733,6 +808,8 @@ const checks = {
   'userscript: a redgifs post with no API data opens the redgifs player, not Reddit\'s silent preview': /^https:\/\/www\.redgifs\.com\/ifr\/tremendousthoughtfulneonrainbowfish/.test(r.us.redgifs?.iframe || '') && !r.us.redgifs.video,
   'userscript: a provider player is mounted only in view (no audio from an embed behind you)': r.us.lazy?.off === '' && r.us.lazy.below === 'about:blank' && r.us.lazy.behind === 'about:blank' && /^https:\/\/www\.redgifs\.com\/ifr\//.test(r.us.lazy?.on || ''),
   'userscript: feed Redgifs frames unload offscreen and behind the lightbox, including src restarts': (f => f && f.off === 'about:blank' && f.restarted === 'about:blank' && f.behind === 'about:blank' && f.below === 'about:blank' && f.on === f.restored && f.disabled === f.on && f.enabled === 'about:blank' && /redgifs/.test(f.on) && f.embedlyOff === 'about:blank' && /embedly\.com/.test(f.embedlyOn))(r.us.feedFrame),
+  'userscript: viewport focus pauses competing Redgifs/YouTube iframes, unloads <35% visible, ignores recaptcha': (f => f && f.vidWinsRg === 'about:blank' && f.vidWinsPlaying && /redgifs/.test(f.rgWinsSrc) && f.rgWinsVidPaused && f.rgEdgeUnloaded === 'about:blank' && f.ytOff === 'about:blank' && /youtube\.com/.test(f.ytOn) && f.ytEdge === 'about:blank' && /recaptcha/.test(f.capSrc))(r.us.focusAware),
+  'userscript: feed scroll guard blocks auto-scroll on load/wake until user scrolls': (s => s && s.rest === 'manual' && s.blockedOnLoad === 0 && s.blockedOnWake === 0 && s.afterUserWheel >= 400)(r.us.scrollGuard),
   'userscript: an embedded player has a reload button for a dead provider': r.us.redgifs?.reload === true,
   'userscript: a page player\'s play() out of view waits, plays in view, pauses as it leaves and comes back (open shadow root)': (o => o && !o.aOff && o.aIn && !o.aLeft && o.aBack)(r.us.offscreen),
   'userscript: closed-root native autoplay waits offscreen, starts on entry and pauses on exit': (o => o && !o.closedAutoplayOff && o.closedAutoplayIn && !o.closedAutoplayLeft)(r.us.offscreen),

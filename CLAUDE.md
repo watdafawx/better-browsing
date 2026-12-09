@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Four userscripts, one per site (`dist/better-browsing-<reddit|instagram|x|pinterest>.user.js`, auto-updating), plus the old combined `dist/better-browsing.user.js` for the transition, and one unified MV3 extension (`dist/better-browsing-ext/`, Chrome + Firefox 128+), all built from one source tree in four parts, plain JavaScript with no framework, no bundler and no runtime dependencies: Reddit in `src/`, Instagram in `instagram/src/`, X in `x/src/`, Pinterest in `pinterest/src/`, plus code all four share in `userscript/` and the extension glue in `ext/`. README.md has the user-facing feature list and the file layout.
+One unified MV3 extension (`dist/better-browsing-ext/`, Chrome + Firefox 128+) is the primary product, plus four userscripts (`dist/better-browsing-<reddit|instagram|x|pinterest>.user.js`, auto-updating) and the old combined `dist/better-browsing.user.js` maintained for script-only users — all built from one source tree in four parts, plain JavaScript with no framework, no bundler and no runtime dependencies: Reddit in `src/`, Instagram in `instagram/src/`, X in `x/src/`, Pinterest in `pinterest/src/`, plus code all four share in `userscript/` and the extension glue in `ext/`. Firefox `.xpi` releases are built and signed by CI (`.github/workflows/release-firefox.yml`) after pushing to `main`, never built locally. README.md has the user-facing feature list and the file layout.
 
 ## Area docs: read the one you need
 
