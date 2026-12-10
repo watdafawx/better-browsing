@@ -297,8 +297,8 @@
         this.siteSlot = h('span', { class: 'rbe-site-slot' }),
         RBE.embedButton(() => { const e = this.entries[this.pi]; return e?.data?.permalink || e?.el?.getAttribute('permalink'); }),
         h('button', { class: 'rbe-btn', title: 'Show/hide post text (T)', onclick: () => this.toggleSide() }, '📝'),
-        h('button', { class: 'rbe-btn', title: 'Open post + comments', onclick: () => this.openPost() }, '💬'),
-        h('button', { class: 'rbe-btn', title: 'Close (Esc)', onclick: () => this.close() }, '✕'));
+        h('button', { class: 'rbe-btn', title: 'Open post + comments', onclick: () => this.openPost() }, RBE.icon('comment', '💬')),
+        h('button', { class: 'rbe-btn', title: 'Close (Esc)', onclick: () => this.close() }, RBE.icon('close', '✕')));
       const prev = h('button', { class: 'rbe-lb-nav prev', title: 'Previous', onclick: () => this.step(-1) }, '‹');
       const next = h('button', { class: 'rbe-lb-nav next', title: 'Next', onclick: () => this.step(1) }, '›');
       this.stageWrap = h('div', { class: 'rbe-lb-stagewrap' }, this.stage, prev, next);

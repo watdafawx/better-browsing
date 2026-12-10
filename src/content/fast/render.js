@@ -140,13 +140,13 @@
     const v = p.vote;
     return h('div', { class: 'act' },
       h('span', { class: 'pill vote' + (v === 1 ? ' up' : v === -1 ? ' down' : '') },
-        h('button', { 'data-act': 'up', title: 'Upvote (A)', 'aria-label': 'Upvote', 'aria-pressed': String(v === 1) }, '⇧'),
+        h('button', { 'data-act': 'up', title: 'Upvote (A)', 'aria-label': 'Upvote', 'aria-pressed': String(v === 1) }, RBE.icon(v === 1 ? 'upvote-fill' : 'upvote', '⇧')),
         h('span', { class: 'n' }, RBE.num(p.score)),
-        h('button', { 'data-act': 'down', title: 'Downvote (Z)', 'aria-label': 'Downvote', 'aria-pressed': String(v === -1) }, '⇩')),
-      h('a', { class: 'pill', href: p.permalink, 'data-act': 'open', title: 'Comments (O)' }, '💬 ', RBE.num(p.comments)),
-      h('button', { class: 'pill' + (st.saved.has(p.id) ? ' on' : ''), 'data-act': 'save', title: 'Save (S)' }, st.saved.has(p.id) ? 'Saved' : 'Save'),
-      h('button', { class: 'pill', 'data-act': 'hide', title: 'Hide (H)' }, 'Hide'),
-      RBE.settings.embedLink !== false ? h('button', { class: 'pill', 'data-act': 'discord', title: 'Copy link for Discord' }, '🔗 Discord') : null,
+        h('button', { 'data-act': 'down', title: 'Downvote (Z)', 'aria-label': 'Downvote', 'aria-pressed': String(v === -1) }, RBE.icon(v === -1 ? 'downvote-fill' : 'downvote', '⇩'))),
+      h('a', { class: 'pill', href: p.permalink, 'data-act': 'open', title: 'Comments (O)' }, RBE.icon('comment', '💬'), RBE.num(p.comments)),
+      h('button', { class: 'pill' + (st.saved.has(p.id) ? ' on' : ''), 'data-act': 'save', title: 'Save (S)' }, RBE.icon('save'), st.saved.has(p.id) ? 'Saved' : 'Save'),
+      h('button', { class: 'pill', 'data-act': 'hide', title: 'Hide (H)' }, RBE.icon('hide'), 'Hide'),
+      RBE.settings.embedLink !== false ? h('button', { class: 'pill', 'data-act': 'discord', title: 'Copy link for Discord' }, RBE.icon('share', '🔗'), 'Discord') : null,
       srcPill(p));
   }
 

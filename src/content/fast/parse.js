@@ -89,7 +89,9 @@
   function text(el) {
     const body = el.querySelector('shreddit-post-text-body');
     if (!body) return '';
-    const inner = body.querySelector('a[slot="text-body"] > div') || body.querySelector('[slot="text-body"]') || body;
+    // the Markdown body itself first: an NSFW/spoiler post wraps it in <shreddit-blurred-container> next to a full-card
+    // <a class="absolute inset-0"> holding the title, which must not become part of the text (seen 2026-12-10)
+    const inner = body.querySelector('[id$="-post-rtjson-content"]') || body.querySelector('a[slot="text-body"] > div') || body.querySelector('[slot="text-body"]') || body;
     const html = inner.innerHTML || '';
     return html.length <= 40000 ? html : '';
   }

@@ -6,7 +6,7 @@
 import { chromium, firefox } from 'playwright';
 import path from 'path';
 import fs from 'fs';
-import { esc, attrs, post, mediaBox, IMG, GALLERY, VIDEO, EMBED, BADEMBED, TEXT, AD, partial, HOME_NEXT, HOME_NEXT2, HOME_RELOAD, SUB_RELOAD, SUB_NEXT, homeFeed, doc, HOME_DOC, HOME_P2, HOME_P3, RELOAD_P1, DRIFT, SUB_DOC, SUB_RELOAD_P, NOFEED_DOC, STREAM_DOC,
+import { esc, attrs, post, mediaBox, IMG, GALLERY, VIDEO, EMBED, BADEMBED, TEXT, TEXT_NSFW, AD, partial, HOME_NEXT, HOME_NEXT2, HOME_RELOAD, SUB_RELOAD, SUB_NEXT, homeFeed, doc, HOME_DOC, HOME_P2, HOME_P3, RELOAD_P1, DRIFT, SUB_DOC, SUB_RELOAD_P, NOFEED_DOC, STREAM_DOC,
   USER_DOC, USER_NEXT, SEARCH_DOC, SEARCH_NEXT, SEARCH_EMPTY_DOC } from './lib/reddit-fixtures.mjs';
 
 const usFile = path.resolve(process.argv[2] || process.env.US_FILE || 'dist/better-browsing-reddit.user.js');
@@ -141,6 +141,10 @@ try {
   check('streamed document: the feed and header inside nested <template for> chunks are read', st.ok && st.posts.map(p => p.id).join() === 't3_fff001,t3_fff002' &&
     st.sub && st.sub.name === 'streamsub' && st.sub.joined && since(i).length === 1, { kind: st.kind, why: st.why, ids: st.posts.map(p => p.id), sub: st.sub });
   // (a redirect such as /r/all/ → / is not faked here: Playwright sends a fulfilled redirect's next request to the real host)
+
+  const nsfwText = await E(d => { const r = RBE.fast.parse.html(d, { seen: new Set() }); return r.posts[0] ? r.posts[0].text : null; },
+    `<!doctype html><html><body><shreddit-feed>${post('nnn001', 'text', { nsfw: '' }, TEXT_NSFW('nnn001'))}</shreddit-feed></body></html>`);
+  check('parse: an NSFW text body is the Markdown alone, not the blurred container\'s full-card title link', typeof nsfwText === 'string' && /Hidden body/.test(nsfwText) && !/A title|inset-0/.test(nsfwText), nsfwText);
 
   // ---------- M2: profile and search markup ----------
   const pu = await E(d => { const r = RBE.fast.parse.html(d, { seen: new Set() }); return { user: r.user, next: r.next, items: r.posts.map(p => ({ id: p.id, kind: p.kind, permalink: p.permalink, postPermalink: p.postPermalink, postTitle: p.postTitle, sub: p.subName, author: p.author, replyTo: p.replyTo, score: p.score, created: p.created, text: p.text })) }; }, USER_DOC);

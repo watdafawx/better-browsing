@@ -37,6 +37,8 @@ Design and live findings: [FAST-UI-PLAN.md](../../FAST-UI-PLAN.md) (§11b). Off 
 
 **Settings**: `storage.sync` key `settings` (merged over `RBE.DEFAULTS`), plus `storage.local` key `customCss`. `core.js` keeps `RBE.settings` current and calls every `RBE.onSettings(fn)` subscriber on load and on change. Code that writes settings reads `settings` from sync, changes it, and writes it back (see `patch()` in `quickbar.js`).
 
+**Icons** (`icons.js`, after `core.js`): Reddit's own action icons are read from Reddit's page at runtime, never shipped: `<svg icon-name>` path data (document + open shadow roots, plain `<path d>` only, validated and rebuilt with `createElementNS`) cached in localStorage `rbe-icons-v1`, one idle scan a few seconds after load and only while a name is missing (core set: every minute; others: daily) or the cache is a week old. Fast UI pages under Zero-JS hold few of them; any page of Reddit's own fills the rest. `RBE.icon(name, fallback)` gives the SVG (currentColor) or a fallback glyph span; `RBE.iconLabel(el, name, text)` sets icon + text. Used by the Fast UI action row, the viewer's comment actions and header, and the lightbox.
+
 **Reacting to Reddit's DOM**: use `RBE.onDomChange(fn, delayMs)` from `core.js`. It is one shared `MutationObserver`, throttled per subscriber. Don't add new whole-document observers.
 
 **Fetching**: always `RBE.getJSON(path)`. In a Firefox content realm it uses the page's `content.fetch` so cookies and CORS behave like Reddit's own requests.

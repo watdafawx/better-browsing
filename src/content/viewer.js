@@ -150,8 +150,8 @@
       renderMedia(d, { skipVisual: opts.inline }),
       body, poll,
       h('div', { class: 'rbe-post-stats' },
-        h('span', null, '▲ ', RBE.num(d.score), d.upvote_ratio ? ` (${Math.round(d.upvote_ratio * 100)}%)` : ''),
-        h('span', null, '💬 ', RBE.num(d.num_comments)),
+        h('span', { class: 'rbe-stat' }, RBE.icon('upvote', '▲'), RBE.num(d.score), d.upvote_ratio ? ` (${Math.round(d.upvote_ratio * 100)}%)` : ''),
+        h('span', { class: 'rbe-stat' }, RBE.icon('comment', '💬'), RBE.num(d.num_comments)),
         h('a', { href: nativeHref('https://www.reddit.com' + d.permalink), target: '_blank', rel: 'noopener', class: 'rbe-muted' }, 'Open on Reddit ↗'),
         h('button', { class: 'rbe-linkbtn', onclick: e => { navigator.clipboard.writeText('https://www.reddit.com' + d.permalink); e.target.textContent = 'Copied'; } }, 'Copy link'),
         RBE.embedButton(() => d.permalink, 'rbe-linkbtn'),
@@ -256,14 +256,16 @@
   }
   function commentFoot(c, ctx, scoreEl, kids) {
     const w = W();
-    const out = h('a', { href: nativeHref('https://www.reddit.com' + c.permalink), target: '_blank', rel: 'noopener', title: 'This comment on Reddit' }, w ? '\u2197' : 'Reply on Reddit \u2197');
+    const out = h('a', { href: nativeHref('https://www.reddit.com' + c.permalink), target: '_blank', rel: 'noopener', title: 'This comment on Reddit' }, RBE.icon('external', w ? '\u2197' : null), w ? null : 'Reply on Reddit \u2197');
     const focus = h('button', { class: 'rbe-linkbtn', onclick: () => ctx.viewer && ctx.viewer.push(c.permalink) }, 'Focus thread');
     if (!w || !/^t1_/.test(c.name || '')) return h('div', { class: 'rbe-c-foot' }, out, focus);
-    const up = h('button', { class: 'rbe-cv up', type: 'button', title: 'Upvote', 'aria-label': 'Upvote' }, '\u25B2');
-    const down = h('button', { class: 'rbe-cv down', type: 'button', title: 'Downvote', 'aria-label': 'Downvote' }, '\u25BC');
+    const up = h('button', { class: 'rbe-cv up', type: 'button', title: 'Upvote', 'aria-label': 'Upvote' });
+    const down = h('button', { class: 'rbe-cv down', type: 'button', title: 'Downvote', 'aria-label': 'Downvote' });
     const paint = () => {
       const v = likesOf(c);
       up.classList.toggle('on', v === 1); down.classList.toggle('on', v === -1);
+      up.replaceChildren(RBE.icon(v === 1 ? 'upvote-fill' : 'upvote', '\u25B2'));
+      down.replaceChildren(RBE.icon(v === -1 ? 'downvote-fill' : 'downvote', '\u25BC'));
       up.setAttribute('aria-pressed', String(v === 1)); down.setAttribute('aria-pressed', String(v === -1));
       if (!c.score_hidden) scoreEl.textContent = RBE.num(c.score) + ' pts';
       foot.classList.toggle('voted', v !== 0);
@@ -283,7 +285,7 @@
     up.addEventListener('click', e => { e.stopPropagation(); vote(1); });
     down.addEventListener('click', e => { e.stopPropagation(); vote(-1); });
     let box = null;
-    const reply = h('button', { class: 'rbe-linkbtn', type: 'button', title: 'Reply (Markdown)' }, 'Reply');
+    const reply = h('button', { class: 'rbe-linkbtn', type: 'button', title: 'Reply (Markdown)' }, RBE.icon('reply'), 'Reply');
     reply.addEventListener('click', () => {
       if (box) { box.focusIn(); return; }
       const close = () => { if (box) { box.remove(); box = null; } };
@@ -302,7 +304,7 @@
     });
     // Save / Saved (gql UpdateCommentSaveState, learned from one save on Reddit's page)
     const save = h('button', { class: 'rbe-linkbtn', type: 'button' });
-    const paintSave = () => { save.textContent = c.saved ? 'Saved' : 'Save'; save.title = c.saved ? 'Unsave this comment' : 'Save this comment'; save.classList.toggle('on', !!c.saved); save.setAttribute('aria-pressed', String(!!c.saved)); };
+    const paintSave = () => { RBE.iconLabel(save, 'save', c.saved ? 'Saved' : 'Save'); save.title = c.saved ? 'Unsave this comment' : 'Save this comment'; save.classList.toggle('on', !!c.saved); save.setAttribute('aria-pressed', String(!!c.saved)); };
     paintSave();
     let saving = false;
     save.addEventListener('click', async () => {
@@ -320,7 +322,7 @@
     // Edit your own comment (gql UpdateComment, Markdown like Reddit's editor in Markdown mode)
     let edit = null, ebox = null;
     if (mine && c.author !== '[deleted]') {
-      edit = h('button', { class: 'rbe-linkbtn', type: 'button', title: 'Edit your comment (Markdown)' }, 'Edit');
+      edit = h('button', { class: 'rbe-linkbtn', type: 'button', title: 'Edit your comment (Markdown)' }, RBE.icon('edit'), 'Edit');
       edit.addEventListener('click', () => {
         if (ebox) { ebox.focusIn(); return; }
         const node = foot.closest('.rbe-c');
@@ -346,14 +348,15 @@
     let del = null;
     if (mine && c.author !== '[deleted]') {
       let armed = 0;
-      del = h('button', { class: 'rbe-linkbtn', type: 'button', title: 'Delete your comment' }, 'Delete');
+      const delLabel = t => RBE.iconLabel(del, 'delete', t);
+      del = h('button', { class: 'rbe-linkbtn', type: 'button', title: 'Delete your comment' }, RBE.icon('delete'), 'Delete');
       del.addEventListener('click', async () => {
-        if (!armed) { armed = setTimeout(() => { armed = 0; del.textContent = 'Delete'; }, 4000); del.textContent = 'Delete? Click again'; return; }
+        if (!armed) { armed = setTimeout(() => { armed = 0; delLabel('Delete'); }, 4000); delLabel('Delete? Click again'); return; }
         clearTimeout(armed); armed = 0;
-        if (!w.can('cdelete')) { RBE.toast('Delete one comment on Reddit\u2019s own page once (Alt+Shift+R) so Fast UI learns how'); del.textContent = 'Delete'; return; }
-        del.disabled = true; del.textContent = 'Deleting\u2026';
+        if (!w.can('cdelete')) { RBE.toast('Delete one comment on Reddit\u2019s own page once (Alt+Shift+R) so Fast UI learns how'); delLabel('Delete'); return; }
+        del.disabled = true; delLabel('Deleting\u2026');
         const r = await w.cdelete(c.name);
-        if (!r.ok) { del.disabled = false; del.textContent = 'Delete'; RBE.toast(whyText(r.why)); return; }
+        if (!r.ok) { del.disabled = false; delLabel('Delete'); RBE.toast(whyText(r.why)); return; }
         forget();
         const node = foot.closest('.rbe-c');
         const body = node && node.querySelector(':scope > .rbe-c-main > .rbe-c-body');
@@ -467,8 +470,8 @@
       this.stack = [];
       RBE.loadHls?.();
       this.body = h('div', { class: 'rbe-v-body' });
-      this.backBtn = h('button', { class: 'rbe-btn', title: 'Back', onclick: () => this.pop() }, '←');
-      this.extLink = h('a', { class: 'rbe-btn', target: '_blank', rel: 'noopener', title: 'Open on Reddit' }, '↗');
+      this.backBtn = h('button', { class: 'rbe-btn', title: 'Back', onclick: () => this.pop() }, RBE.icon('arrow-back', '←'));
+      this.extLink = h('a', { class: 'rbe-btn', target: '_blank', rel: 'noopener', title: 'Open on Reddit' }, RBE.icon('external', '↗'));
       const head = h('div', { class: 'rbe-v-head' },
         this.backBtn,
         h('button', { class: 'rbe-btn', title: 'Previous post (K)', onclick: () => this.feedStep(-1) }, '▲'),
@@ -477,7 +480,7 @@
         RBE.embedButton(() => this.permalink),
         this.siteSlot = h('span', { class: 'rbe-site-slot' }),
         this.extLink,
-        h('button', { class: 'rbe-btn', title: 'Close (Esc)', onclick: () => closeViewer() }, '✕'));
+        h('button', { class: 'rbe-btn', title: 'Close (Esc)', onclick: () => closeViewer() }, RBE.icon('close', '✕')));
       this.panel = h('div', { class: 'rbe-v-panel' }, head, this.body);
       if (mode === 'side') {
         const grip = h('div', { class: 'rbe-v-grip', title: 'Drag to resize' });

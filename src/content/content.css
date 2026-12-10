@@ -296,3 +296,9 @@ shreddit-post.rbe-lb-current { outline: 2px dashed var(--rbe-accent, var(--color
 .rbe-cbox-post:disabled { opacity: .6; cursor: default; }
 .rbe-c-new > .rbe-c-main { animation: rbe-c-new 1.6s ease-out; border-radius: 6px; }
 @keyframes rbe-c-new { from { background: color-mix(in srgb, var(--b-accent) 18%, transparent); } to { background: transparent; } }
+
+/* Reddit's own icons (icons.js) */
+.rbe-ic { width: 1.25em; height: 1.25em; flex: none; vertical-align: -0.25em; }
+.rbe-btn .rbe-ic { width: 18px; height: 18px; vertical-align: middle; }
+.rbe-c-foot .rbe-linkbtn, .rbe-c-foot a, .rbe-stat { display: inline-flex; align-items: center; gap: 4px; }
+.rbe-cv .rbe-ic { width: 16px; height: 16px; display: block; }

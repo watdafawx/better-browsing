@@ -36,6 +36,10 @@ export const VIDEO = id => mediaBox('1.7777777777777777', `<activate-feature><sh
   <source src="https://v.redd.it/vid${id}/HLSPlaylist.m3u8"><img alt="media poster" loading="lazy" src="https://external-preview.redd.it/poster-${id}.jpeg" slot="poster"></shreddit-player></shreddit-async-loader></activate-feature>`);
 export const EMBED = mediaBox('1.78', `<shreddit-async-loader><shreddit-embed providername="YouTube" html="${esc('<iframe width="356" height="200" src="https://www.youtube.com/embed/abc?feature=oembed" frameborder="0"></iframe>')}"></shreddit-embed></shreddit-async-loader>`);
 export const BADEMBED = mediaBox('1.78', `<shreddit-embed providername="Evil" html="${esc('<iframe src="javascript:alert(1)"></iframe>')}"></shreddit-embed>`);
+// An NSFW/spoiler text body as Reddit sends it (2026-12-10): blurred container + a full-card title link beside the text
+export const TEXT_NSFW = id => `<shreddit-post-text-body slot="text-body" post-id="t3_${id}"><div class="text-neutral-content" slot="text-body"><div class="overflow-hidden"><shreddit-blurred-container mode="revealed" reason="nsfw"><div slot="revealed"><div class="relative">
+  <a class="absolute inset-0" href="/r/testsub/comments/${id}/a_title/"><faceplate-screen-reader-content>A title</faceplate-screen-reader-content></a>
+  <div class="relative pointer-events-none"><div id="t3_${id}-post-rtjson-content" class="md"><p>Hidden body</p></div></div></div></div></shreddit-blurred-container></div></div></shreddit-post-text-body>`;
 export const TEXT = (id, hostile) => `<shreddit-post-text-body slot="text-body" post-id="t3_${id}"><a href="/r/testsub/comments/${id}/a_title/" slot="text-body"><div><div class="md">
   <p>Hello <strong>world</strong> <code>x</code></p>${hostile ? `<p><img src="https://evil.test/pwn.png" onerror="window.__pwned='img'"></p><script>window.__pwned='script'</script>` : ''}</div></div></a></shreddit-post-text-body>`;
 export const AD = id => `<shreddit-ad-post class="promotedlink block relative" post-id="t3_${id}" ad-type="video" id="t3_${id}" permalink="/r/ads/comments/${id}/ad/" post-title="Buy this"></shreddit-ad-post>`;
