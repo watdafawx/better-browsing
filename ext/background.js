@@ -69,11 +69,12 @@
     blockRule(3003, '||w3-reporting.reddit.com/', ['reddit.com']),
     blockRule(3004, '||www.reddit.com/svc/events', ['reddit.com']),
     blockRule(3005, '||www.redditstatic.com/shreddit/sentry-', ['reddit.com'], ['script']),
-    blockRule(3006, '||www.reddit.com/svc/shreddit/events', ['reddit.com']),   // 3004 does not match this path (seen 18x on one home load, 2026-12-10)
     blockRule(4001, '||graph.instagram.com/logging_client_events', ['instagram.com']),
     blockRule(4002, '||www.instagram.com/ads/igwww_ads_graphql', ['instagram.com'])
   ];
-  const NOISE_IDS = NOISE_RULES.map(r => r.id);
+  // 3006 (/svc/shreddit/events) is retired: Reddit's comment box and delete wait on its answer, so blocking it left
+  // a reply spinning forever (2026-12-10). Still listed so an old session rule is removed.
+  const NOISE_IDS = NOISE_RULES.map(r => r.id).concat(3006);
   const blockKey = site => 'bb:block:' + site;
   const exclKey = site => 'bb:excl:' + site;
   const sess = api.storage && api.storage.session ? api.storage.session : api.storage.local;

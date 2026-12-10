@@ -98,6 +98,9 @@ const shadow = 'rbe-fast';
   const off = await page.evaluate(() => ({ attr: document.documentElement.getAttribute('data-rbe-fast'), host: !!document.querySelector('rbe-fast'),
     app: getComputedStyle(document.querySelector('shreddit-app')).display }));
   check('off: no attribute, no shell, Reddit\'s page shown', off.attr === null && !off.host && off.app !== 'none', off);
+  const n0 = reqs.filter(x => x.url === '/svc/shreddit/events').length;
+  await page.evaluate(() => fetch('/svc/shreddit/events', { method: 'POST', body: '{}' }).catch(() => {}));
+  check('events: on Reddit\'s own page the beacon reaches Reddit (its comment box waits on the answer)', reqs.filter(x => x.url === '/svc/shreddit/events').length === n0 + 1);
   await ctx.close();
 }
 
@@ -158,6 +161,8 @@ try {
     return { head: rh && rh.textContent, names, favs: r.querySelectorAll('.rh ~ .ri .fav').length, shut, open: r.querySelectorAll('.rh ~ .ri').length }; });
   check('rail: joined communities from Reddit\'s own left-nav partial (favourite first, then A–Z, a bad name dropped), collapsible',
     rail.names.join() === 'r/testsub,r/Alpha,r/zeta' && rail.favs === 1 && rail.shut === 0 && rail.open === 3 && reqs.filter(x => x.url === LEFTNAV).length === 1, { rail, n: reqs.filter(x => x.url === LEFTNAV).length });
+  const ev = await E(async () => { const r = await fetch('/svc/shreddit/events', { method: 'POST', body: '{}' }); return { st: r.status, body: await r.text() }; });
+  check('events: while Fast UI owns the page the hidden app\'s beacons are answered here (200 {}), nothing sent', ev.st === 200 && ev.body === '{}' && !reqs.some(x => x.url === '/svc/shreddit/events'), ev);
   check('mount: cards in feed order, the ad dropped', m.ids[0] === 't3_aaa001' && !m.ids.includes('t3_adv001'), m.ids);
   const seek = async id => { await E(() => scrollTo(0, 0)); for (let n = 0; n < 40 && !(await card(id).count()); n++) { await E(() => scrollBy(0, 300)); await page.waitForTimeout(60); } return card(id); };
   const shapes = { veil: await (await seek('aaa002')).locator('.veil').count(), play: await (await seek('aaa003')).locator('[data-act=play]').count(),

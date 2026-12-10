@@ -110,12 +110,15 @@
           }
         }
       } catch { info = null; }
-      // Reddit's tracking beacons: the extension blocks them (DNR 3006) and Reddit then retries each one, ~180
-      // failed requests in 10 s on one subreddit load (2026-12-10). Answer them here instead: an empty 204 is a
-      // success to Reddit, so nothing retries and nothing leaves the page.
+      // Reddit's tracking beacons while Fast UI owns the page: Reddit's hidden app keeps sending them (18 on one load)
+      // for a page nobody sees, so answer here like Reddit does (200 "{}") and nothing leaves the page. Never on
+      // Reddit's own page (no attribute, or "native"): its comment box and delete wait on the real answer, and a stub
+      // or a block left a reply spinning forever (2026-12-10).
       try {
         const u = typeof input === 'string' ? input : input && input.url;
-        if (u && u.indexOf('/svc/shreddit/events') !== -1 && /^(https:\/\/www\.reddit\.com)?\/svc\/shreddit\/events(\?|$)/.test(String(u))) return Promise.resolve(new Response(null, { status: 204 }));
+        const own = document.documentElement.getAttribute('data-rbe-fast');
+        if (own && own !== 'native' && u && u.indexOf('/svc/shreddit/events') !== -1 && /^(https:\/\/www\.reddit\.com)?\/svc\/shreddit\/events(\?|$)/.test(String(u)))
+          return Promise.resolve(new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } }));
       } catch {}
       const p = rawFetch.apply(this, arguments);
       if (info) { try { p.then(r => save(info, r.status), () => {}); } catch {} }
