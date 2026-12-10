@@ -1,8 +1,9 @@
 /* Video autoplay / volume control (isolated world side) */
 (() => {
-  let lastGesture = 0, lastTarget = null;
+  let lastGesture = 0, lastTarget = null, lastPath = [];
   ['pointerdown', 'keydown', 'touchstart'].forEach(t => window.addEventListener(t, e => {
     lastGesture = Date.now();
+    lastPath = e.composedPath();     // e.target is only the outermost shadow host; the path reaches inside open roots
     lastTarget = e.type === 'keydown' ? (document.activeElement || e.target) : e.target;
   }, true));
   const gesture = () => Date.now() - lastGesture < 1200;
@@ -11,7 +12,9 @@
   const known = new Set();         // every <video> guard() has seen, including those inside players' shadow roots
   const awayPaused = new Set();    // videos pauseAway() paused, to resume when the tab/window is active again
   let blurred = false;
-  const away = () => !!RBE.settings.videoPauseOnHide && (document.hidden || blurred);
+  // hasFocus() too: coming back by clicking straight into an embed fires no 'focus' on this window, and a stale
+  // `blurred` would keep every player in the page paused.
+  const away = () => !!RBE.settings.videoPauseOnHide && (document.hidden || (blurred && !document.hasFocus()));
   const pauseAway = () => {
     if (!away()) return;
     for (const v of known) {
@@ -49,7 +52,7 @@
     if (!gesture() || !lastTarget) return false;      // long after any click: the page's doing, not the user's
     if (lastTarget === v) return true;
     const root = v.getRootNode();
-    if (root !== document) return lastTarget.getRootNode?.() === root;
+    if (root !== document) return lastPath[0] === root.host || lastPath.some(n => n !== root && n.getRootNode?.() === root);
     let p = v;
     for (let i = 0; i < 2 && p; i++, p = p.parentElement) {
       if (!p || p === document.body || p === document.documentElement) break;

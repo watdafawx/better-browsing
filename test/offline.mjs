@@ -668,6 +668,61 @@ r.us = { built: true };
     p.done();
     return out;
   }, CLIP);
+  // A real click on a shadow-DOM player that yielded to another one plays it, and it stays playing
+  await p2.evaluate(async CLIP => {
+    const mk = (id, top) => {
+      const host = document.createElement('shreddit-player');
+      host.id = id;
+      host.style.cssText = `position:fixed;left:0;top:${top}px;width:320px;height:180px;display:block;z-index:2147483000`;
+      const root = host.attachShadow({ mode: 'open' });
+      root.innerHTML = `<video muted loop playsinline src="${CLIP}" style="width:320px;height:180px"></video>`;
+      const v = root.querySelector('video');
+      v.addEventListener('click', () => v.play().catch(() => {}));
+      document.body.append(host);
+      return v;
+    };
+    const a = mk('rbe-click-a', Math.round(innerHeight / 2 - 90));
+    const b = mk('rbe-click-b', 0);
+    window.__clickTest = { a, b };
+    await new Promise(r => setTimeout(r, 1200));
+    a.play().catch(() => {});
+    await new Promise(r => setTimeout(r, 700));
+  }, CLIP);
+  const yieldedBefore = await p2.evaluate(() => window.__clickTest.b.dataset.rbeYield === '1' && window.__clickTest.b.paused);
+  await p2.mouse.click(160, 90);
+  await p2.waitForTimeout(2000);
+  r.us.shadowClick = await p2.evaluate(yielded => {
+    const { a, b } = window.__clickTest;
+    const out = { yielded, playing: !b.paused, otherPaused: a.paused };
+    document.getElementById('rbe-click-a').remove();
+    document.getElementById('rbe-click-b').remove();
+    delete window.__clickTest;
+    return out;
+  }, yieldedBefore);
+  // The window lost focus and got it back without a 'focus' event (a click straight into an embed): players work again
+  r.us.staleBlur = await p2.evaluate(async () => {
+    const wait = ms => new Promise(r => setTimeout(r, ms));
+    const f = document.createElement('iframe');
+    f.style.cssText = 'position:fixed;left:0;top:100px;width:400px;height:300px';
+    f.src = 'https://www.youtube.com/embed/staleblur';
+    document.body.append(f);
+    await wait(700);
+    document.hasFocus = () => false;
+    window.dispatchEvent(new Event('blur'));
+    await wait(200);
+    dispatchEvent(new Event('scroll'));
+    await wait(300);
+    const away = f.getAttribute('src');
+    delete document.hasFocus;
+    document.hasFocus = () => true;
+    dispatchEvent(new Event('scroll'));
+    await wait(500);
+    const back = f.getAttribute('src');
+    delete document.hasFocus;
+    f.remove();
+    window.dispatchEvent(new Event('focus'));
+    return { away, back };
+  });
   // strip-mode lightbox: neighbours below the fold wait, and play once scrolled to
   await p2.evaluate(() => RBE.api.storage.sync.get('settings').then(({ settings = {} }) => RBE.api.storage.sync.set({ settings: { ...settings, lightboxStyle: 'strip' } })));
   await p2.waitForTimeout(400);
@@ -812,6 +867,8 @@ const checks = {
   'userscript: feed Redgifs frames unload offscreen and behind the lightbox, including src restarts': (f => f && f.off === 'about:blank' && f.restarted === 'about:blank' && f.behind === 'about:blank' && f.below === 'about:blank' && f.on === f.restored && f.disabled === f.on && f.enabled === 'about:blank' && /redgifs/.test(f.on) && f.embedlyOff === 'about:blank' && /embedly\.com/.test(f.embedlyOn))(r.us.feedFrame),
   'userscript: viewport focus pauses competing Redgifs/YouTube iframes, unloads <35% visible, ignores recaptcha': (f => f && f.vidWinsRg === 'about:blank' && f.vidWinsRgHidden === 'hidden' && f.vidWinsPlaying && /redgifs/.test(f.rgWinsSrc) && f.rgWinsVis === '' && f.rgWinsVidPaused && f.rgEdgeUnloaded === 'about:blank' && f.ytOff === 'about:blank' && /youtube\.com/.test(f.ytOn) && f.ytEdge === 'about:blank' && /recaptcha/.test(f.capSrc))(r.us.focusAware),
   'userscript: feed scroll guard blocks auto-scroll on load/wake until user scrolls': (s => s && s.rest === 'manual' && s.blockedOnLoad === 0 && s.blockedOnWake === 0 && s.afterUserWheel >= 400)(r.us.scrollGuard),
+  'userscript: clicking a shadow-DOM player that yielded to another one plays it': (o => o && o.yielded && o.playing && o.otherPaused)(r.us.shadowClick),
+  'userscript: embeds come back when focus returns without a focus event': r.us.staleBlur?.away === 'about:blank' && /youtube\.com/.test(r.us.staleBlur.back),
   'userscript: an embedded player has a reload button for a dead provider': r.us.redgifs?.reload === true,
   'userscript: a page player\'s play() out of view waits, plays in view, pauses as it leaves and comes back (open shadow root)': (o => o && !o.aOff && o.aIn && !o.aLeft && o.aBack)(r.us.offscreen),
   'userscript: closed-root native autoplay waits offscreen, starts on entry and pauses on exit': (o => o && !o.closedAutoplayOff && o.closedAutoplayIn && !o.closedAutoplayLeft)(r.us.offscreen),

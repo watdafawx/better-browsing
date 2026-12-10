@@ -130,7 +130,7 @@
   // Reddit then restarts it with sound still refused: play, stop, play silent.
   const canSound = el => { try { if (navigator.getAutoplayPolicy) return navigator.getAutoplayPolicy(el) === 'allowed'; } catch {} return activated(); };
 
-  let lastGesture = 0, lastTarget = null;
+  let lastGesture = 0, lastTarget = null, lastPath = [];
   const gesture = () => Date.now() - lastGesture < 1200 || !!(navigator.userActivation && navigator.userActivation.isActive && Date.now() - lastGesture < 5000);
   // A recent click/key on THIS video's own player (the video, its controls, across shadow DOM).
   // A click elsewhere doesn't make Reddit's mute of a player the user's choice. Clicks on the rest
@@ -141,7 +141,8 @@
   const userOn = el => {
     if (!gesture() || !lastTarget) return false;
     const root = el.getRootNode();
-    if (root !== document) return lastTarget === el || lastTarget === root.host || !!root.contains?.(lastTarget);
+    // lastTarget is only the outermost shadow host, so a player nested deeper needs the event's path
+    if (root !== document) return lastPath[0] === root.host || lastPath.some(n => n !== root && n.getRootNode?.() === root);
     let p = el;
     for (let i = 0; i < 3 && p; i++, p = p.parentElement) if (p.contains(lastTarget)) return true;
     return false;
@@ -173,6 +174,7 @@
   const waitingForGesture = new Set();
   const onGesture = e => {
     lastGesture = Date.now();
+    lastPath = e.composedPath();
     lastTarget = e.type === 'keydown' ? (document.activeElement || e.target) : e.target;
     const c = cfg();
     const vol = wantVol(c);
