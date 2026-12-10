@@ -253,6 +253,14 @@
     return r.bottom > -vh && r.top < vh * 2;
   };
 
+  // A RedGIFs frame (ext/redgifs-ifr.js) can't see this page's activation: a frame with allow="autoplay" may play
+  // with sound once the top page was clicked or keyed (Chrome's delegation), so tell it, or it stays muted
+  window.addEventListener('message', e => {
+    const d = e.data;
+    if (!d || typeof d !== 'object' || !d.bbRgReady || !e.source || !/^https:\/\/([a-z0-9-]+\.)*redgifs\.com$/i.test(e.origin)) return;
+    const active = !!(navigator.userActivation && navigator.userActivation.hasBeenActive);
+    try { e.source.postMessage({ bbRgSound: active }, e.origin); } catch {}
+  });
   window.addEventListener('message', e => {
     const d = e.data;
     if (!d || typeof d !== 'object' || (!d.bbRgReady && !d.bbRgUserPlay)) return;

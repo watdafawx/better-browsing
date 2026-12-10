@@ -31,6 +31,8 @@ async function serve(route) {
   const req = route.request();
   const u = new URL(req.url());
   const rel = u.pathname + u.search;
+  if (u.host === 'www.redgifs.com' && u.pathname === '/ifr/testgif') return route.fulfill({ status: 200, headers: { 'content-type': 'text/html' }, body:
+    '<script>addEventListener("message", e => { if (e.data && "bbRgSound" in e.data) parent.postMessage({ rgEcho: e.data.bbRgSound }, "*"); }); parent.postMessage({ bbRgReady: true }, "*");</script>' });
   if (/\.(png|jpe?g|webp|gif|m3u8|mp4|vtt)$/i.test(u.pathname) || /redd\.it|redditmedia|redditstatic|evil\.test|youtube/.test(u.host)) return route.fulfill({ status: 204, body: '' });
   reqs.push({ m: req.method(), url: rel });
   const html = (body, status = 200) => route.fulfill({ status, headers: { 'content-type': 'text/html; charset=utf-8' }, body });
@@ -67,7 +69,7 @@ async function serve(route) {
 
 async function newPage(settings) {
   const ctx = await browser.newContext({ viewport: { width: 1400, height: 900 } });
-  await ctx.route(/reddit\.com|redd\.it|redditmedia|redditstatic|evil\.test|youtube(-nocookie)?\.com/, serve);
+  await ctx.route(/reddit\.com|redd\.it|redditmedia|redditstatic|evil\.test|youtube(-nocookie)?\.com|redgifs\.com/, serve);
   await ctx.addInitScript(s => {
     try {
       localStorage.setItem('rbe-settings-snapshot', JSON.stringify(s));
@@ -98,7 +100,7 @@ const shadow = 'rbe-fast';
   await ctx.close();
 }
 
-// ---------- fastFullText off: the short preview that fades out ----------
+// ---------- fastFullText off: the short preview that fades out; autoplay (default on) ----------
 {
   const { ctx, page } = await newPage({ fastUi: true, fastFullText: false });
   await page.goto('https://www.reddit.com/');
@@ -109,11 +111,31 @@ const shadow = 'rbe-fast';
     if (!tx) { await page.evaluate(() => scrollBy(0, 300)); await page.waitForTimeout(60); }
   }
   check('fastFullText off: a text post is the clamped preview', tx && !tx.full && tx.clamp && tx.clamp !== 'none', tx);
+  const auto = await page.evaluate(async () => {
+    const s = document.querySelector('rbe-fast').shadowRoot;
+    scrollTo(0, 0);
+    for (let n = 0; n < 40 && !s.querySelector('.card[data-id="t3_aaa003"]'); n++) { scrollBy(0, 300); await new Promise(r => setTimeout(r, 60)); }
+    s.querySelector('.card[data-id="t3_aaa003"]').scrollIntoView({ block: 'center' });
+    for (let n = 0; n < 40 && !s.querySelector('.card[data-id="t3_aaa003"] video'); n++) await new Promise(r => setTimeout(r, 100));
+    const v = s.querySelector('.card[data-id="t3_aaa003"] video');
+    return { video: !!v, own: v && v.dataset.rbeOwn, veiled: !!s.querySelector('.card[data-id="t3_aaa002"] video'), url: location.href };
+  });
+  const fit = await page.evaluate(() => { const v = document.querySelector('rbe-fast').shadowRoot.querySelector('.card[data-id="t3_aaa003"] video'); const b = v && v.parentElement;
+    return b && { box: b.clientHeight, v: v.getBoundingClientRect().height, rows: getComputedStyle(b).gridTemplateRows }; });
+  check('media box: its video is the box\'s height (a definite grid cell), never its own ratio (a portrait video was cropped)', fit && Math.abs(fit.v - fit.box) < 2 && fit.rows === fit.box + 'px', fit);
+  await page.mouse.click(5, 300);   // the page is now user-activated
+  const rg = await page.evaluate(() => new Promise(res => {
+    addEventListener('message', e => { if (e.data && 'rgEcho' in e.data) res(e.data.rgEcho); });
+    const f = document.createElement('iframe'); f.src = 'https://www.redgifs.com/ifr/testgif'; document.body.append(f);
+    setTimeout(() => res('no reply'), 4000);
+  }));
+  check('redgifs: a RedGIFs frame asking is told the page was clicked (so it may unmute, Chrome autoplay delegation)', rg === true, rg);
+  check('autoplay: a video card on screen becomes our player by itself (no click, no navigation); a veiled NSFW card does not', auto.video && auto.own === '1' && !auto.veiled && auto.url === 'https://www.reddit.com/', auto);
   await ctx.close();
   reqs.length = 0;   // the main run counts its own requests from zero
 }
 
-const { ctx, page } = await newPage({ fastUi: true, viewerMode: 'lightbox' });
+const { ctx, page } = await newPage({ fastUi: true, viewerMode: 'lightbox', fastAutoplay: false });
 const E = (fn, arg) => page.evaluate(fn, arg);
 const card = id => page.locator(`${shadow} .card[data-id="t3_${id}"]`);
 const alive = () => E(() => window.__alive === 1);
@@ -133,7 +155,9 @@ try {
   const shapes = { veil: await (await seek('aaa002')).locator('.veil').count(), play: await (await seek('aaa003')).locator('[data-act=play]').count(),
     strong: await (await seek('aaa005')).locator('.tx strong').count(), script: await (await seek('aaa005')).locator('script').count() };
   check('cards: NSFW gallery veiled, video has a play button, text preview sanitized', shapes.veil === 1 && shapes.play === 1 && shapes.strong === 1 && !shapes.script, shapes);
-  check('cards: a text post shows its whole body by default (fastFullText)', await (await seek('aaa005')).locator('.tx.full').count() === 1);
+  let full = 0;
+  for (let n = 0; n < 3 && !full; n++) { await seek('aaa005'); full = await E(() => document.querySelector('rbe-fast').shadowRoot.querySelectorAll('.card[data-id="t3_aaa005"] .tx.full').length); }
+  check('cards: a text post shows its whole body by default (fastFullText)', full === 1, full);
   await seek('aaa004');
   await card('aaa004').evaluate(c => c.scrollIntoView({ block: 'center' }), null, { timeout: 3000 }).catch(() => {});
   await page.waitForTimeout(200);
@@ -145,6 +169,7 @@ try {
   await card('aaa004').locator('a.media.emb').click();
   await page.waitForFunction(id => document.querySelector('rbe-fast').shadowRoot.querySelector('.card[data-id="t3_' + id + '"] .media.playing iframe'), 'aaa004', { timeout: 5000 });
   const played = await card('aaa004').evaluate(c => ({ src: c.querySelector('.media.playing iframe').src, pills: c.querySelectorAll('.act a.srcout').length }));
+  check('autoplay off: no video starts by itself', !(await E(() => !!document.querySelector('rbe-fast').shadowRoot.querySelector('.card[data-id="t3_aaa003"] video'))));
   check('embed: a click plays it inline in the card (autoplay, no lightbox, no navigation), the source pill stays', /^https:\/\/www\.youtube(-nocookie)?\.com\/embed\/abc\?.*autoplay=1/.test(played.src) && played.pills === 1
     && page.url() === urlBefore && !(await E(() => !!document.querySelector('.rbe-lb'))) && await alive(), { played, url: page.url() });
 

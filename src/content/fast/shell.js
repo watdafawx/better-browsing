@@ -175,8 +175,8 @@
       el: ui.list,
       overscan: 1.2,
       estimate: row => R().estimate(row.post, ctx()),
-      mount(row, node) { node.replaceChildren(R().card(row.post, ctx())); if (row.post.id === sel) node.firstChild.classList.add('sel'); },
-      unmount(node) { const v = node.querySelector('video'); if (v) RBE.destroyVideos(node); },
+      mount(row, node) { node.replaceChildren(R().card(row.post, ctx())); if (row.post.id === sel) node.firstChild.classList.add('sel'); watchAuto(node, row.post); },
+      unmount(node) { unwatchAuto(node); const v = node.querySelector('video'); if (v) RBE.destroyVideos(node); },
       onNearEnd: () => loadMore()
     });
   }
@@ -387,7 +387,51 @@
   function rerender(id) {
     const node = list && list.nodes().find(n => n._key === id);
     const p = postOf(id);
-    if (node && p) { RBE.destroyVideos(node); node.replaceChildren(R().card(p, ctx())); if (id === sel) node.firstChild.classList.add('sel'); }
+    if (node && p) { unwatchAuto(node); RBE.destroyVideos(node); node.replaceChildren(R().card(p, ctx())); if (id === sel) node.firstChild.classList.add('sel'); watchAuto(node, p); }
+  }
+
+  // ---------- autoplay: a video / GIF (Reddit-hosted, or a RedGIFs player) starts once it is mostly on screen ----------
+  // One at a time: a dwell skips cards scrolled past; video.js pauses ours as they leave (videoPauseOffscreen); a
+  // RedGIFs frame that leaves goes back to its poster so frames never pile up in the overscan.
+  const autoOn = () => RBE.settings.fastAutoplay !== false && RBE.settings.videoMode !== 'off';
+  const autoKind = p => {
+    if (p.kind === 'comment' || !p.media) return '';
+    if (p.media.video) return 'video';
+    const e = R().embedOf(p);
+    return e && e.site === 'RedGIFs' ? 'gif' : '';
+  };
+  let autoIO = null;
+  function watchAuto(node, p) {
+    if (!autoOn() || typeof IntersectionObserver !== 'function' || !autoKind(p)) return;
+    const box = node.querySelector('.media');
+    if (!box || box.classList.contains('blur')) return;   // a veiled NSFW / spoiler card waits for its click
+    autoIO = autoIO || new IntersectionObserver(onAuto, { threshold: [0, 0.6] });
+    node._autoBox = box;
+    autoIO.observe(box);
+  }
+  function unwatchAuto(node) {
+    clearTimeout(node._autoT);
+    if (autoIO && node._autoBox) autoIO.unobserve(node._autoBox);
+    node._autoBox = null;
+  }
+  function onAuto(entries) {
+    for (const e of entries) {
+      const node = e.target.closest('.card') && e.target.closest('.card').parentNode;
+      if (!node) continue;
+      const p = postOf(node._key);
+      clearTimeout(node._autoT);
+      if (e.intersectionRatio >= 0.6) {
+        node._autoT = setTimeout(() => {
+          if (!autoOn() || document.hidden || !p || !e.target.isConnected || node._autoBox !== e.target) return;
+          if ((RBE.viewerOpen && RBE.viewerOpen()) || (RBE.lightboxOpen && RBE.lightboxOpen())) return;
+          node._autoPlayed = true;
+          playInline(node, p, true);
+        }, 350);
+      } else if (node._autoPlayed && !e.isIntersecting && autoKind(p) === 'gif' && node.querySelector('.media.playing iframe')) {
+        node._autoPlayed = false;
+        rerender(node._key);   // the frame stops; its poster (and this observer) come back
+      }
+    }
   }
   const unlearned = what => RBE.toast(`${what} once on Reddit's own page (Alt+Shift+R) so Fast UI can learn how`);
   async function vote(id, dir) {
@@ -435,7 +479,8 @@
     } else { saveSubs(); RBE.toast(on ? 'Joined r/' + s.name : 'Left r/' + s.name); }
   }
 
-  function pauseOurs() { if (sr) sr.querySelectorAll('video').forEach(v => { try { v.pause(); } catch {} }); }
+  // pause every video of ours but one; a pending start (hls.js still loading) is dropped too, so it cannot start later
+  function pauseOurs(keep) { if (sr) sr.querySelectorAll('video').forEach(v => { if (v === keep) return; delete v.dataset.rbeWantPlay; try { v.pause(); } catch {} }); }
 
   function openPost(p, context) {
     if (!p) return;
@@ -460,9 +505,9 @@
     RBE.openLightbox({ postId: p.id, index: index || 0, scope: 'feed' });
   }
   // A provider player (RedGIFs, YouTube, …) in the card itself; its source stays one click away (new tab)
-  function playEmbed(box, p, emb) {
+  function playEmbed(box, p, emb, auto) {
     const src = RBE.safeFrameSrc(emb.src);
-    if (!src) { openLb(p, 0); return; }
+    if (!src) { if (!auto) openLb(p, 0); return; }
     pauseOurs();
     let u = src;
     try { const x = new URL(src); if (/youtube(-nocookie)?\.com$/.test(x.hostname)) { x.searchParams.set('autoplay', '1'); u = x.href; } } catch {}
@@ -470,15 +515,17 @@
     const holder = h('div', { class: 'media playing', style: { height: box.style.height } }, frame);
     box.replaceWith(holder);
   }
-  function playInline(node, p) {
+  function playInline(node, p, auto) {
     const m = p.media && p.media.video;
     const box = node.querySelector('.media');
+    if (auto && (!box || box.classList.contains('playing') || box.querySelector('video'))) return;
     const emb = !m && box && R().embedOf(p);
-    if (emb && RBE.settings.videoMode !== 'off') { playEmbed(box, p, emb); return; }
+    if (emb && RBE.settings.videoMode !== 'off') { playEmbed(box, p, emb, auto); return; }
     if (!m || !box || RBE.settings.videoMode === 'off') { openLb(p, 0); return; }
     pauseOurs();
     const v = h('video', { class: 'fg', poster: m.poster || null, controls: true, playsinline: true });
     v.dataset.rbeOwn = '1';
+    v.addEventListener('playing', () => pauseOurs(v));   // one at a time, whichever started last
     box.replaceChildren(v);
     RBE.attachRedditVideo(v, { type: 'rvideo', hls: m.hls, fallback: m.mp4 || '', poster: m.poster || '' });
     RBE.setupOwnVideo(v);

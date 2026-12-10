@@ -22,6 +22,7 @@
   let parentPaused = false;
   let userPaused = false;
   let activeVideo = null;
+  let topActive = false;   // the embedding page was clicked / keyed (it says so): audible autoplay is delegated to us
   let lastClickAt = 0;
   const recentClick = () => Date.now() - lastClickAt < 1000;
   window.addEventListener('pointerdown', e => { if (e.isTrusted) lastClickAt = Date.now(); }, true);
@@ -32,6 +33,10 @@
     const d = e.data;
     if (!d || typeof d !== 'object') return;
     if (d.bbRgPing) announceReady();
+    if (d.bbRgSound === true && !topActive) {
+      topActive = true;
+      if (activeVideo && waitingSound && !userMuted && cfg.videoMode === 'volume') { waitingSound = false; unmuteNow(activeVideo); }
+    }
     if (d.bbRgPause) {
       parentPaused = true;
       if (activeVideo && !activeVideo.paused) activeVideo.pause();
@@ -97,7 +102,7 @@
   };
   const canSound = el => {
     try { if (navigator.getAutoplayPolicy) return navigator.getAutoplayPolicy(el) === 'allowed'; } catch {}
-    return !!(navigator.userActivation && navigator.userActivation.hasBeenActive);
+    return topActive || !!(navigator.userActivation && navigator.userActivation.hasBeenActive);
   };
   let waitingSound = false;
 
@@ -109,6 +114,13 @@
     const offBtn = document.querySelector('.SoundButton[aria-label="Sound Off"], .soundOff, [aria-label="Sound Off"]');
     if (offBtn) offBtn.click();
     if (video.muted) video.muted = false;
+    const wasPlaying = !video.paused;
+    if (wasPlaying && !video._bbRgGuard) {
+      video._bbRgGuard = true;
+      const refused = () => { if (!parentPaused && !userPaused && !recentClick() && !document.hidden) { waitingSound = true; video.muted = true; video.play().catch(() => {}); } };
+      video.addEventListener('pause', refused, { once: true });
+      setTimeout(() => { video.removeEventListener('pause', refused); video._bbRgGuard = false; }, 600);
+    }
     if (cfg.videoMode !== 'off' && !parentPaused && !userPaused && video.paused) {
       video.play().catch(err => {
         if (err && err.name === 'NotAllowedError') {

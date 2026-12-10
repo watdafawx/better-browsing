@@ -41,6 +41,7 @@ RBE.DEFAULTS = {
   // Fast UI (beta): our own light feed pages instead of Reddit's (FAST-UI-PLAN.md)
   fastUi: false,
   fastFullText: true,
+  fastAutoplay: true,          // Fast UI: a video / GIF / RedGIFs card plays once it is mostly on screen (Video mode "off" wins)
   fastUiRoutes: { home: true, sub: true, user: true, search: true, post: true },
 
   // Looks
