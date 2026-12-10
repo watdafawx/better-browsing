@@ -2,9 +2,12 @@
    <html data-rbe-fast="<route>"> while Fast UI owns the route (content.css then hides Reddit's page: it stays loaded,
    unpainted), "native" while the user asked for Reddit's own page, absent otherwise (setting off, a route we do not own,
    or a route whose breaker tripped this session).
-     RBE.fast.routeOf(url)    { key: 'home' | 'sub' | 'user' | 'search', sub, sort, user, tab, q, path, url } or null
+     RBE.fast.routeOf(url)    { key: 'home' | 'sub' | 'user' | 'search' | 'post', sub, sort, user, tab, q, path, url } or null
                               user:   /user/<u>/[submitted|comments]/ (or /u/…), tab '' | 'submitted' | 'comments'
                               search: /search/ or /r/<sub>/search/ with q and type=posts (Reddit's other tabs stay its own)
+                              post:   a comments page (/r/<sub>/comments/<id>/…, /user/<u>/comments/…, /comments/<id>/),
+                                      { id, comment, base }: Fast UI shows it as the thread drawer over base (the sub, the
+                                      profile or Home); owned only while base is and the viewer is not off
      RBE.fast.owns(url)       Fast UI would own that URL now (setting on, route on, not escaped, not broken)
      RBE.fast.apply()         set the attribute for the current URL; returns the route or null
      RBE.fast.escape(on)      the user's escape hatch, kept for this tab (sessionStorage)
@@ -20,6 +23,7 @@
   const USER = /^\/(?:user|u)\/([A-Za-z0-9_-]{2,40})\/?(?:(submitted|comments)\/?)?$/i;
   const SEARCH = /^(?:\/r\/([A-Za-z0-9_]{2,200}))?\/search\/?$/i;
   const SEARCH_SORTS = ['relevance', 'hot', 'top', 'new', 'comments'];
+  const POST = /^\/(?:(r|u|user)\/([A-Za-z0-9_-]{2,200})\/)?comments\/([a-z0-9]{1,12})(?:\/[^/]*(?:\/([a-z0-9]{1,12}))?)?\/?$/i;
   const SUB = /^\/r\/([A-Za-z0-9_+]{2,200})\/?(?:(best|hot|new|top|rising|controversial)\/?)?$/i;
 
   function routeOf(url) {
@@ -35,6 +39,14 @@
       const tab = (um[2] || '').toLowerCase();
       const path = '/user/' + um[1] + '/' + (tab ? tab + '/' : '');
       return { key: 'user', user: um[1], tab, sub: '', sort: '', path, url: path + u.search };
+    }
+    const pm = POST.exec(p);
+    if (pm) {
+      const kind = (pm[1] || '').toLowerCase(), name = pm[2] || '';
+      const base = kind === 'r' ? '/r/' + name + '/' : kind ? '/user/' + name + '/' : '/';
+      const ctx = u.searchParams.get('context');
+      const url = p + (ctx && /^\d{1,2}$/.test(ctx) ? '?context=' + ctx : '');
+      return { key: 'post', id: pm[3].toLowerCase(), comment: (pm[4] || '').toLowerCase(), sub: kind === 'r' ? name : '', user: kind && kind !== 'r' ? name : '', sort: '', base, path: p, url };
     }
     const sm = SEARCH.exec(p);
     if (sm) {
@@ -67,7 +79,20 @@
   const routeOn = r => !!r && (RBE.settings.fastUiRoutes || {})[r.key] !== false;
   function owns(url) {
     const r = routeOf(url);
-    return enabled() && !escaped && routeOn(r) && !broken[r.key] && Object.keys(broken).length < 2;
+    if (url && /[?&]rbe=native(&|$)/.test(String(url))) return false;
+    const ok = enabled() && !escaped && routeOn(r) && !broken[r.key] && Object.keys(broken).length < 2;
+    if (!ok || r.key !== 'post') return ok;
+    return (RBE.settings.viewerMode || 'side') !== 'off' && owns(r.base);
+  }
+
+  // A link to Reddit's own page for `url` (an "Open on Reddit" / "Open it normally"): ?rbe=native when Fast UI would
+  // own it, so it does not open Fast UI again
+  function nativeHref(url) {
+    try {
+      const u = new URL(url, location.origin);
+      if (u.origin === location.origin && owns(u.href)) u.searchParams.set('rbe', 'native');
+      return u.origin === location.origin && !/^https?:/i.test(String(url)) ? u.pathname + u.search + u.hash : u.href;
+    } catch { return url; }
   }
 
   function apply() {
@@ -107,6 +132,6 @@
     return Object.assign({}, t, s.accent ? { accent: s.accent } : null);
   }
 
-  Object.assign(fast, { routeOf, owns, apply, escape, fail, palette, SORTS, SEARCH_SORTS, isEscaped: () => escaped, broken: () => Object.assign({}, broken) });
+  Object.assign(fast, { routeOf, owns, nativeHref, apply, escape, fail, palette, SORTS, SEARCH_SORTS, isEscaped: () => escaped, broken: () => Object.assign({}, broken) });
   fast.route = apply();
 })();

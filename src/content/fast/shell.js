@@ -8,6 +8,9 @@
        from Reddit's hidden router. A route we do not own is a normal page load.
      - Each route keeps its posts, row heights and scrollY for the session: Back is instant, on the same pixel.
      - The post viewer and the image viewer are today's viewer.js / lightbox.js, fed through RBE.feedSource.
+     - A comments page (M4, route 'post') is the thread drawer over its base view (the sub, the profile or Home): the
+       landed entry becomes the base URL, the drawer's own history entry carries the thread URL, Back/Esc close it
+       onto the feed, which loads like an in-app navigation.
      - Escape hatches: the Native button and Alt+Shift+R show Reddit's own page; a failing route hands itself back. */
 (() => {
   const RBE = globalThis.RBE;
@@ -20,7 +23,9 @@
   // the landed route in its normalized form (search drops Reddit's cId/iId, /u/ becomes /user/)
   const urlOf = u => { const r = fast.routeOf(u); return r ? r.url : ''; };
   const landedUrl = urlOf() || location.pathname + location.search;
-  const onLanded = () => (urlOf() || location.pathname + location.search) === landedUrl && fast.parse.isFeedPage(document);
+  // a landed comments page is never a feed of ours (its base view is fetched)
+  const landedThread = (fast.routeOf() || {}).key === 'post';
+  const onLanded = () => !landedThread && (urlOf() || location.pathname + location.search) === landedUrl && fast.parse.isFeedPage(document);
   const state = { saved: new Set(), hidden: new Set(), revealed: new Set(), seen: new Set() };
   const views = new Map();            // route url -> view
   let view = null, route = null, list = null, mounted = false, host = null, sr = null, ui = {}, sel = '';
@@ -181,13 +186,19 @@
     measure();
     list.setRows(v.posts.map(p => ({ key: p.id, post: p })), v.heights);
     header(); foot(); rail();
-    document.title = route.key === 'home' ? 'Reddit' : route.key === 'user' ? 'u/' + route.user + ' - Reddit'
-      : route.key === 'search' ? route.q + ' - Reddit search' : 'r/' + route.sub;
+    setTitle();
     if (ui.search) ui.search.value = route.key === 'search' ? route.q : '';
     scrollTo({ top: y || 0, behavior: 'instant' });
     list.refresh();
     if (!v.started) loadFirst(v);
   }
+
+  function setTitle() {
+    if (!route) return;
+    document.title = route.key === 'home' ? 'Reddit' : route.key === 'user' ? 'u/' + route.user + ' - Reddit'
+      : route.key === 'search' ? route.q + ' - Reddit search' : 'r/' + route.sub;
+  }
+  document.addEventListener('rbe-viewer-closed', () => { if (mounted && fast.owns()) setTitle(); });
 
   // ---------- header, rail, foot ----------
   function header() {
@@ -284,6 +295,7 @@
   function go(url, push = true) {
     const r = fast.routeOf(url);
     if (!r || !fast.owns(url)) { loadNative(url, 'not-owned'); return; }
+    if (r.key === 'post') { openThread(r); return; }
     if (view) view.y = scrollY;
     closeOverlays();
     if (push) history.pushState({ rbe: 1 }, '', r.url);
@@ -307,9 +319,20 @@
     const a = document.documentElement.getAttribute('data-rbe-fast');
     if (!r || !fast.owns()) { if ((st && st.rbe === 1) || (a && a !== 'native')) { e.stopImmediatePropagation(); loadNative('', 'popstate'); } return; }
     e.stopImmediatePropagation();
+    if (r.key === 'post') { if (st && st.rbeViewer && !RBE.viewerOpen()) openThread(r, true); return; }
     if (view && view.url === r.url) return;
     go(r.url, false);
   }, true);
+
+  // ---------- threads (M4) ----------
+  // The drawer for a comments-page route; its history entry (viewer.js pushes one) carries the thread URL
+  function openThread(r, adopt) {
+    const mode = RBE.settings.viewerMode;
+    pauseOurs();
+    closeOverlays();
+    RBE.openViewer(r.url, null, mode === 'inline' ? 'side' : mode, { adopt });
+    try { if (history.state && history.state.rbeViewer) history.replaceState(Object.assign({}, history.state, { rbe: 1 }), '', r.url); } catch {}
+  }
 
   // ---------- escape hatch ----------
   function toNative() {
@@ -637,18 +660,30 @@
 
   function mount() {
     if (mounted) return;
-    const r = fast.apply();
-    if (!r) { pill(); return; }
+    const landed = fast.apply();
+    if (!landed) { pill(); return; }
     if (!document.body) return;
+    // a comments page: the base view under the thread drawer
+    const thread = landed.key === 'post' ? landed : null;
+    const r = thread ? fast.routeOf(thread.base) : landed;
+    if (!r) return;
+    // the comments page's own title is generic; its post carries the real one
+    const tp = thread && document.querySelector('shreddit-post[post-title]');
+    const threadTitle = tp ? tp.getAttribute('post-title') + ' : ' + (thread.sub ? 'r/' + thread.sub : 'Reddit') : document.title;
     mounted = true;
     try { history.scrollRestoration = 'manual'; } catch {}
-    try { history.replaceState(Object.assign({}, history.state || {}, { rbe: 1 }), ''); } catch {}
+    try {
+      const st = Object.assign({}, history.state || {}, { rbe: 1 });
+      if (thread) history.replaceState(st, '', r.url); else history.replaceState(st, '');
+    } catch {}
+    if (thread) document.documentElement.setAttribute('data-rbe-fast', r.key);
     build();
     mountList();
     const v = newView(r);
     views.set(r.url, v);
     RBE.feedSource = provider();
     showView(v, 0);
+    if (thread) { log('thread', thread.url, 'over', r.url); openThread(thread); document.title = threadTitle; }
     addEventListener('resize', () => { const w = colW; measure(); if (Math.abs(w - colW) > 1 && list) { list.setRows(view.posts.map(p => ({ key: p.id, post: p })), view.heights); } }, { passive: true });
     RBE.onSettings(() => { if (!host) return; colors(); if (!RBE.settings.fastUi && document.documentElement.getAttribute('data-rbe-fast') !== 'native') { document.documentElement.removeAttribute('data-rbe-fast'); } });
   }

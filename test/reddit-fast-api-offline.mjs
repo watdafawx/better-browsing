@@ -161,6 +161,10 @@ try {
     .map(u => { const r = RBE.fast.routeOf(u); return r ? r.key + ' ' + r.url : null; }));
   check('routes: profiles and post searches (normalized), not other search tabs or profile pages', JSON.stringify(routes) === JSON.stringify(['user /user/x_1/', 'user /user/x_1/comments/',
     'search /search/?q=a+b&type=posts&sort=top&t=week', 'search /r/testsub/search/?q=a&restrict_sr=1&type=posts', null, null, null]), routes);
+  const posts = await E(() => ['/r/testsub/comments/abc123/a_title/', '/r/testsub/comments/abc123/comment/k9x/?context=3&utm=x', '/comments/abc123/', '/user/x_1/comments/abc123/t/', '/r/testsub/comments/abc123/a/b/c/', '/r/testsub/about/']
+    .map(u => { const r = RBE.fast.routeOf(u); return r ? [r.key, r.id, r.comment, r.base, r.url].join(' ') : null; }));
+  check('routes: comments pages (M4) with their base view; nothing deeper', JSON.stringify(posts) === JSON.stringify(['post abc123  /r/testsub/ /r/testsub/comments/abc123/a_title/',
+    'post abc123 k9x /r/testsub/ /r/testsub/comments/abc123/comment/k9x/?context=3', 'post abc123  / /comments/abc123/', 'post abc123  /user/x_1/ /user/x_1/comments/abc123/t/', null, null]), posts);
 
   // ---------- breaker ----------
   i = mark();

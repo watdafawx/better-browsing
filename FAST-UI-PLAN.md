@@ -5,11 +5,11 @@ Popular/All, user profiles, search) with a light UI of our own, and leaves every
 JavaScript, no framework, no runtime dependency, same shape as X Fast UI (`x/FAST-UI-PLAN.md`) and Pinterest Fast UI
 (`pinterest/FAST-UI-PLAN.md`). Global `RBE`, code in `src/content/fast/`.
 
-Status (2026-12-10): **M3 built** (Reddit 1.6.0, ext 0.8.0): M1's shell, Home (For you), subreddit and Popular feeds with sorts,
+Status (2026-12-10): **M4 built** (Reddit 1.7.0, ext 0.8.1): M1's shell, Home (For you), subreddit and Popular feeds with sorts,
 cards, the image viewer and post viewer through `RBE.feedSource`, escape hatches, breaker and writes (vote, save, hide
 with Undo, join) with rollback; M2 adds user profiles (Overview / Posts / Comments, comment cards) and post search
 (top bar, sorts, time, in a sub), and keeps Reddit's router from loading every in-app route again in the hidden page
-(§11b). M3 adds Zero-JS in the extension (§2.3): Reddit's app is blocked while Fast UI owns the page. `npm run test:reddit:api` + `npm run test:reddit:fast`. Tested live on r/elgato. Off by default (`fastUi: false`); every milestone ships behind it. With Fast UI
+(§11b). M3 adds Zero-JS in the extension (§2.3): Reddit's app is blocked while Fast UI owns the page. M4 owns a comments page loaded directly (route `post`, §2.1). `npm run test:reddit:api` + `npm run test:reddit:fast`. Tested live on r/elgato. Off by default (`fastUi: false`); every milestone ships behind it. With Fast UI
 off, today's tweak-in-place features (viewer, lightbox, video, theme, quick bar) keep working unchanged.
 
 Reddit is the cheapest of the three: the post viewer (`viewer.js`), the image viewer (`lightbox.js`), the thread
@@ -107,8 +107,8 @@ premium, wiki, community "about"/rules editing, devvit apps/games, `old.reddit.c
   | `sub` | `/r/<sub>/`, `/r/<sub>/<hot\|new\|top\|rising\|controversial\|best>/`, `/r/popular/`, `/r/all/`, multis `/r/a+b/` |
   | `user` | `/user/<u>/`, `/u/<u>/`, `…/submitted/`, `…/comments/` (other profile pages, e.g. `saved/`, stay Reddit's) |
   | `search` | `/search/?q=…&type=posts`, `/r/<sub>/search/?q=…&restrict_sr=1&type=posts` (other `type`s stay Reddit's) |
-  | overlay | `/r/<sub>/comments/<id>/…` **only as an overlay entry over one of the above** | `loadThread()` (cache) | |
-  | everything else | a comments page loaded directly (M1–M3), `/r/<sub>/{wiki,about,submit,s}/…`, `/settings`, `/chat`, `/message`, `/notifications`, `/submit`, `/mod`, `/premium`, `/media`, `/login`, `/t/`, `/answers`, … | **Reddit** |
+  | `post` (M4) | `/r/<sub>/comments/<id>/[slug/[comment-id/]]`, `/comment/<cid>/`, `/user/<u>/comments/<id>/…`, `/comments/<id>/` (`?context=N` kept): the thread drawer (`loadThread()`, the viewer's JSON as before) over its base view (the sub, the profile, or Home). Landed: the entry is replaced by the base URL, the viewer's own entry carries the thread URL (Back/Esc close onto the feed, Forward reopens it with `openViewer(…, {adopt})`), the base view loads like an in-app navigation (one request), the title is the post's. In-app: `fast.go(<thread url>)` opens the drawer the same way. Owned only while the base route is and `viewerMode` is not `off`. The drawer's "Open on Reddit" links carry `?rbe=native` (`fast.nativeHref`). |
+  | everything else | `/r/<sub>/{wiki,about,submit,s}/…`, `/settings`, `/chat`, `/message`, `/notifications`, `/submit`, `/mod`, `/premium`, `/media`, `/login`, `/t/`, `/answers`, … | **Reddit** |
 
   `SUB_RESERVED` (second segments under `/r/<sub>/` that are never a sort): `comments`, `wiki`, `about`, `submit`,
   `s`, `duplicates`, `search`, `collection`, `w`. Add to it before Reddit ships a new sub-page.
@@ -380,7 +380,7 @@ Popup and settings panel get a "Fast UI (beta)" section. Theme/accent reuse the 
 | **M1** | Ownership, shell, Home (For you), subreddit/Popular/All feeds with sorts, vlist, cards, drawer + image viewer as overlays, `RBE.feedSource`, escape hatches, breaker. | Reddit 1.4.0 |
 | **M2** | Writes (vote, save, hide, join) with rollback, user profiles, search (posts), keys, left rail. | 1.5.0 |
 | **M3** | Zero-JS in the extension (captured DNR rules, learn-before-block, safety net). | ext bump |
-| **M4** | A comments page loaded directly is owned too (drawer over a Home that loads in the background). | 1.6.0 |
+| **M4** | A comments page loaded directly is owned too (drawer over its sub, profile or Home). | 1.7.0 (built) |
 
 ## 11. Open questions (answer in M0, read-only or by the user's own hand)
 

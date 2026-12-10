@@ -139,3 +139,16 @@ export const SEARCH_P2 = `${SUNIT('sss003', 'Third deck result')}${SUNIT('sss001
 export const SEARCH_NEW_DOC = doc('deck - Reddit Search', `${sTabs('deck')}<main>${SUNIT('sss009', 'Newest deck post')}</main>`);
 export const SEARCH_SUB_DOC = doc('deck - Reddit Search', `${sTabs('deck')}<main>${SUNIT('sss010', 'Deck in testsub')}</main>`);
 export const SEARCH_EMPTY_DOC = doc('zzz - Reddit Search', `${sTabs('zzz')}<main><p>No results</p></main>`);
+
+// M4: a comments page loaded directly (Reddit's own title is generic; the post carries the real one) and the thread
+// JSON the viewer reads (loadThread)
+export const THREAD_PATH = '/r/testsub/comments/ttt001/a_thread/';
+export const THREAD_DOC = doc('Reddit - The heart of the internet', `<main>${post('ttt001', 'text', { 'post-title': 'A thread title', permalink: THREAD_PATH }, TEXT('ttt001'))}
+<shreddit-comment-tree><shreddit-comment thingid="t1_k1" author="commenter"></shreddit-comment></shreddit-comment-tree></main>`);
+export const THREAD_JSON = JSON.stringify([
+  { kind: 'Listing', data: { children: [{ kind: 't3', data: { id: 'ttt001', name: 't3_ttt001', title: 'A thread title', author: 'some_author', subreddit: 'testsub',
+    subreddit_name_prefixed: 'r/testsub', permalink: THREAD_PATH, url: 'https://www.reddit.com' + THREAD_PATH, is_self: true, selftext: 'Body', selftext_html: '<div class="md"><p>Body</p></div>',
+    score: 5, upvote_ratio: 1, num_comments: 1, created_utc: 1765000000, domain: 'self.testsub', post_hint: 'self' } }] } },
+  { kind: 'Listing', data: { children: [{ kind: 't1', data: { id: 'k1', name: 't1_k1', author: 'commenter', body: 'First comment', body_html: '<div class="md"><p>First comment</p></div>',
+    score: 2, created_utc: 1765000100, replies: '', depth: 0, permalink: THREAD_PATH + 'k1/' } }] } }
+]);

@@ -13,7 +13,8 @@ import { chromium, firefox } from 'playwright';
 import path from 'path';
 import fs from 'fs';
 import { HOME_DOC, HOME_NEXT, HOME_NEXT2, HOME_P2, HOME_P3, HOME_RELOAD, RELOAD_P1, SUB_DOC, SUB_RELOAD, SUB_RELOAD_P, SUB_NEXT, NOFEED_DOC, STREAM_DOC,
-  USER_DOC, USER_NEXT, USER_P2, USER_POSTS_DOC, SEARCH_DOC, SEARCH_NEXT, SEARCH_P2, SEARCH_NEW_DOC, SEARCH_SUB_DOC, SEARCH_EMPTY_DOC } from './lib/reddit-fixtures.mjs';
+  USER_DOC, USER_NEXT, USER_P2, USER_POSTS_DOC, SEARCH_DOC, SEARCH_NEXT, SEARCH_P2, SEARCH_NEW_DOC, SEARCH_SUB_DOC, SEARCH_EMPTY_DOC,
+  THREAD_PATH, THREAD_DOC, THREAD_JSON } from './lib/reddit-fixtures.mjs';
 
 const usFile = path.resolve(process.argv[2] || process.env.US_FILE || 'dist/better-browsing-reddit.user.js');
 if (!fs.existsSync(usFile)) { console.log('FAIL userscript built: ' + usFile + ' missing (npm run build)'); process.exit(1); }
@@ -59,6 +60,8 @@ async function serve(route) {
   if (u.pathname === '/r/testsub/search/' && u.searchParams.get('q') === 'deck') return html(SEARCH_SUB_DOC);
   if (u.pathname === '/search/' && u.searchParams.get('q') === 'zzz') return html(SEARCH_EMPTY_DOC);
   if (u.pathname === '/search/' && u.searchParams.get('q') === 'deck') return html(u.searchParams.get('sort') === 'new' ? SEARCH_NEW_DOC : SEARCH_DOC);
+  if (u.pathname === THREAD_PATH) return html(THREAD_DOC);
+  if (u.pathname === THREAD_PATH.replace(/\/$/, '') + '.json') return route.fulfill({ status: 200, contentType: 'application/json', body: THREAD_JSON });
   return html('not found', 404);
 }
 
@@ -368,6 +371,43 @@ try {
   await page.goto('https://www.reddit.com/user/tester/');
   await page.waitForFunction(() => document.querySelector('rbe-fast')?.shadowRoot?.querySelector('.card[data-id="t1_c1"]'), null, { timeout: 5000 }).catch(() => {});
   check('landed profile: mounted after that (escape was for one load only)', await E(() => document.documentElement.getAttribute('data-rbe-fast')) === 'user', null);
+
+  // ---------- M4: a comments page loaded directly is the thread drawer over its sub ----------
+  i = mark();
+  await page.goto('https://www.reddit.com' + THREAD_PATH);
+  await page.waitForFunction(() => RBE.viewerOpen && RBE.viewerOpen() && document.querySelector('.rbe-v-body')?.textContent.includes('First comment'), null, { timeout: 8000 }).catch(() => {});
+  await page.waitForFunction(() => document.querySelector('rbe-fast')?.shadowRoot?.querySelector('.card'), null, { timeout: 5000 }).catch(() => {});
+  const th = await E(() => ({ url: location.pathname, attr: document.documentElement.getAttribute('data-rbe-fast'), open: RBE.viewerOpen(), title: document.title,
+    ext: document.querySelector('.rbe-v-head a[title="Open on Reddit"]')?.getAttribute('href'), cards: document.querySelector('rbe-fast').shadowRoot.querySelectorAll('.card').length,
+    hidden: getComputedStyle(document.querySelector('shreddit-app')).display, st: history.state }));
+  const thReqs = since(i).map(x => x.url);
+  await E(() => { window.__alive = 1; });
+  check('M4 landed thread: the drawer over its sub, the thread URL kept, Reddit\'s page hidden, the post\'s title',
+    th.url === THREAD_PATH && th.attr === 'sub' && th.open && th.cards > 0 && th.hidden === 'none' && th.title === 'A thread title : r/testsub' && th.st && th.st.rbeViewer === 1, th);
+  check('M4 landed thread: one thread request (the viewer\'s), the sub loaded like an in-app navigation, the document once',
+    thReqs.filter(u => u.startsWith(THREAD_PATH.replace(/\/$/, '') + '.json')).length === 1 && thReqs.filter(u => u === THREAD_PATH).length === 1 && thReqs.some(u => /^\/r\/testsub\/$|community-more-posts/.test(u)), thReqs);
+  check('M4: "Open on Reddit" in the drawer opens Reddit\'s own page (?rbe=native)', /ttt001\/a_thread\/\?rbe=native$/.test(th.ext || ''), th.ext);
+  i = mark();
+  await page.goBack();
+  await page.waitForTimeout(400);
+  const tb = await E(() => ({ url: location.pathname, open: RBE.viewerOpen(), title: document.title, cards: document.querySelector('rbe-fast')?.shadowRoot.querySelectorAll('.card').length }));
+  check('M4 Back: the drawer closes onto r/testsub, no page load, no request', await alive() && tb.url === '/r/testsub/' && !tb.open && tb.title === 'r/testsub' && tb.cards > 0 && since(i).length === 0, { tb, reqs: since(i) });
+  await page.goForward();
+  await page.waitForFunction(() => RBE.viewerOpen && RBE.viewerOpen(), null, { timeout: 3000 }).catch(() => {});
+  const tf = await E(() => ({ url: location.pathname, open: RBE.viewerOpen() }));
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(400);
+  const te = await E(() => ({ url: location.pathname, open: RBE.viewerOpen() }));
+  check('M4 Forward reopens the drawer on its own entry; Esc closes it to the sub', await alive() && tf.url === THREAD_PATH && tf.open && te.url === '/r/testsub/' && !te.open, { tf, te });
+  await E(p => RBE.fast.go(p), THREAD_PATH);
+  await page.waitForTimeout(400);
+  const tg = await E(() => ({ url: location.pathname, open: RBE.viewerOpen() }));
+  await E(() => history.back());
+  await page.waitForTimeout(300);
+  check('M4 in-app: a comments URL through the router opens the drawer with its URL; Back closes it', await alive() && tg.url === THREAD_PATH && tg.open && (await E(() => location.pathname)) === '/r/testsub/' && !(await E(() => RBE.viewerOpen())), tg);
+  await page.goto('https://www.reddit.com' + THREAD_PATH + '?rbe=native');
+  await page.waitForTimeout(600);
+  check('M4: ?rbe=native on a comments page is Reddit\'s own page', (await E(() => document.documentElement.getAttribute('data-rbe-fast'))) === 'native' && !(await E(() => RBE.viewerOpen())), null);
 
   // ---------- a route that drifts goes back to Reddit ----------
   await page.goto('https://www.reddit.com/r/broken/');

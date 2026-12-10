@@ -1,6 +1,8 @@
 /* In-page post + comments viewer (side panel / modal / inline) */
 (() => {
   const h = (...a) => RBE.h(...a);
+  // Reddit's own page for a thread, never Fast UI again (flag.js)
+  const nativeHref = u => (RBE.fast && typeof RBE.fast.nativeHref === 'function' ? RBE.fast.nativeHref(u) : u);
   const SORTS = [['confidence', 'Best'], ['top', 'Top'], ['new', 'New'], ['controversial', 'Controversial'], ['old', 'Old'], ['qa', 'Q&A']];
 
   // ---------- data ----------
@@ -150,7 +152,7 @@
       h('div', { class: 'rbe-post-stats' },
         h('span', null, '▲ ', RBE.num(d.score), d.upvote_ratio ? ` (${Math.round(d.upvote_ratio * 100)}%)` : ''),
         h('span', null, '💬 ', RBE.num(d.num_comments)),
-        h('a', { href: 'https://www.reddit.com' + d.permalink, target: '_blank', rel: 'noopener', class: 'rbe-muted' }, 'Open on Reddit ↗'),
+        h('a', { href: nativeHref('https://www.reddit.com' + d.permalink), target: '_blank', rel: 'noopener', class: 'rbe-muted' }, 'Open on Reddit ↗'),
         h('button', { class: 'rbe-linkbtn', onclick: e => { navigator.clipboard.writeText('https://www.reddit.com' + d.permalink); e.target.textContent = 'Copied'; } }, 'Copy link'),
         RBE.embedButton(() => d.permalink, 'rbe-linkbtn'),
         RBE.siteButton(RBE.outLink(src), 'rbe-linkbtn')));
@@ -343,7 +345,7 @@
       this.postEl = postEl || this.postEl;
       this.sort = sort || RBE.settings.commentSort;
       this.backBtn.hidden = this.stack.length < 2;
-      this.extLink.href = 'https://www.reddit.com' + new URL(permalink, location.origin).pathname;
+      this.extLink.href = nativeHref('https://www.reddit.com' + new URL(permalink, location.origin).pathname);
       document.querySelectorAll('.rbe-active').forEach(x => x.classList.remove('rbe-active'));
       this.postEl?.classList.add('rbe-active');
       RBE.destroyVideos(this.body);
@@ -361,7 +363,7 @@
         if (token !== this.token) return;
         console.warn('[RBE]', e);
         this.body.replaceChildren(h('div', { class: 'rbe-error' }, 'Couldn’t load this post. ',
-          h('a', { href: permalink }, 'Open it normally'), h('div', { class: 'rbe-muted' }, String(e.message || e))));
+          h('a', { href: nativeHref(permalink) }, 'Open it normally'), h('div', { class: 'rbe-muted' }, String(e.message || e))));
       }
     }
     push(permalink) { this.stack.push(permalink); this.show(permalink); }
@@ -417,7 +419,7 @@
           renderCommentSection(data, ctx, load),
           h('div', { class: 'rbe-inline-bar' }, h('button', { class: 'rbe-linkbtn', onclick: () => { close(); anchor.scrollIntoView({ block: 'start' }); } }, '▲ Collapse comments')));
       } catch (e) {
-        box.replaceChildren(h('div', { class: 'rbe-error' }, 'Couldn’t load. ', h('a', { href: permalink }, 'Open normally')));
+        box.replaceChildren(h('div', { class: 'rbe-error' }, 'Couldn’t load. ', h('a', { href: nativeHref(permalink) }, 'Open normally')));
       }
     };
     load(RBE.settings.commentSort);
@@ -425,11 +427,15 @@
   }
 
   // ---------- public ----------
-  function openPanel(mode, permalink, postEl) {
+  // adopt: the current history entry is already the viewer's (Fast UI: Forward into a thread's entry)
+  function openPanel(mode, permalink, postEl, adopt) {
     if (current && current.mode !== mode) closeViewer(true);
     if (!current) {
       current = new Panel(mode);
-      if (RBE.settings.historyBack && !historyPushed) {
+      if (adopt && history.state && history.state.rbeViewer) {
+        savedScrollMode = history.scrollRestoration;
+        historyPushed = true;
+      } else if (RBE.settings.historyBack && !historyPushed) {
         // Stop the browser jumping back to the old scroll position when we pop this entry
         savedScrollMode = history.scrollRestoration;
         history.scrollRestoration = 'manual';
@@ -441,7 +447,7 @@
     current.show(permalink, postEl);
   }
 
-  RBE.openViewer = function (permalink, postEl, mode) {
+  RBE.openViewer = function (permalink, postEl, mode, opts) {
     mode = mode || RBE.settings.viewerMode;
     if (mode === 'lightbox') {
       // feed posts open in the lightbox; anything else (search results, links in comments) uses the modal
@@ -455,7 +461,7 @@
       if (postEl && postEl.tagName === 'SHREDDIT-POST') return toggleInline(permalink, postEl);
       mode = 'modal'; // non-feed links (search results etc.) fall back to modal
     }
-    openPanel(mode, permalink, postEl);
+    openPanel(mode, permalink, postEl, !!(opts && opts.adopt));
   };
   // Comment section for another UI (the lightbox side panel). Thread links open in the modal.
   RBE.renderCommentsInto = async function (container, permalink, sort) {
@@ -474,7 +480,7 @@
       const why = e?.status === 429 ? 'Reddit is rate limiting requests, wait a moment. ' : e?.status ? `Reddit answered HTTP ${e.status}. ` : '';
       container.replaceChildren(h('div', { class: 'rbe-muted' }, 'Couldn’t load comments. ' + why,
         h('a', { href: '#', class: 'rbe-retry', onclick: ev => { ev.preventDefault(); RBE.renderCommentsInto(container, permalink, sort); } }, 'Retry'), ' · ',
-        h('a', { href: 'https://www.reddit.com' + permalink, target: '_blank', rel: 'noopener' }, 'Open on Reddit ↗')));
+        h('a', { href: nativeHref('https://www.reddit.com' + permalink), target: '_blank', rel: 'noopener' }, 'Open on Reddit ↗')));
       return null;
     }
   };
@@ -485,6 +491,7 @@
     if (!current) return;
     current.destroy();
     current = null;
+    try { document.dispatchEvent(new CustomEvent('rbe-viewer-closed')); } catch {}
     if (historyPushed && !skipHistory) {
       historyPushed = false;
       if (history.state && history.state.rbeViewer) { swallowPop = true; history.back(); }
