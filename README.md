@@ -2,7 +2,7 @@
 
 One lightweight browser extension (and optional per-site userscripts) for **Reddit, Instagram, X, and Pinterest** — plain JavaScript, zero runtime dependencies, zero tracking.
 
-- **Reddit:** read posts and comments without leaving the feed, softened dark image lightbox, lazy `hls.js` video sound/autoplay control, spoilers, NSFW, themes.
+- **Reddit:** read posts and comments without leaving the feed, softened dark image lightbox, lazy `hls.js` video sound/autoplay control, spoilers, NSFW, themes, plus an opt-in **Fast UI (beta)**: virtualized Home (For you), subreddit and Popular feeds with sorts, no page loads, vote/save/hide/join, using only the requests Reddit's own page sends.
 - **Instagram:** browser video controls with sound, softened dark lightbox with read-only comments, one-click downloads, Not Interested, Discord embed links.
 - **X (Twitter):** opt-in **Fast UI** (virtualized Home/Profile/Search/Bookmarks, Thread Drawer, Media Lightbox, Notifications & DMs, inline post translation + auto-translate languages, profile hovercards, 22 Hopper themes + JSON import) plus Zero-JS blocking in the extension.
 - **Pinterest:** opt-in **Fast UI** (virtualized masonry grid, Search/Profile/Boards, Save-to-Board, full-viewport zoom/wheel Lightbox with Info & Comments / More like this, data-level promoted pin dropping, 22 Hopper themes + JSON import) plus Zero-JS blocking in the extension.
@@ -108,6 +108,7 @@ Settings live in each site's `localStorage`, so switching between the extension 
 | Instagram / X / Pinterest | `Alt+W` | Open settings |
 | Reddit (anywhere) | `Alt+N` / `Alt+V` / `Alt+S` | Cycle NSFW / video mode / toggle spoiler auto-reveal |
 | Reddit viewer / lightbox | `J` / `K`, `C`, `T`, `Backspace`, `Esc` | Next/prev, comments, text panel, back, close |
+| Reddit Fast UI | `J` / `K`, `O` / `Enter`, `L`, `A` / `Z`, `S`, `H`, `/`, `Alt+Shift+R` | Move selection, open post, image viewer, up/downvote, save, hide, search, native Reddit |
 | X Fast UI | `J` / `K`, `O`, `M`, `L` / `T` / `B` / `C`, `/`, `.`, `Esc` | Move focus, thread drawer, lightbox, like/RT/bookmark/copy, search, new posts, close |
 | X / Pinterest Fast UI | `Alt+Shift+X` / `Alt+Shift+P` | Toggle between Fast UI and native site |
 | Pinterest Fast UI | `/`, `J` / `K`, `Enter`/`O`, `S`, `Z`, `I`, `Esc` | Search, move focus, open viewer, save to board, zoom, toggle side panel, close |

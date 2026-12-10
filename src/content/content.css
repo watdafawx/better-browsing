@@ -22,6 +22,12 @@ html.theme-dark:not(.rbe-light) .rbe-root, :root:not(.theme-light):not(.rbe-ligh
 .rbe-root *, .rbe-root *::before, .rbe-root *::after { box-sizing: border-box; }
 html.rbe-noscroll, html.rbe-noscroll body { overflow: hidden !important; }
 
+/* ---------- Fast UI owns the page (fast/flag.js): Reddit's own page stays loaded, unpainted ---------- */
+html[data-rbe-fast]:not([data-rbe-fast="native"]) body > :not(rbe-fast):not([data-rbe-ui]) { display: none !important; }
+html[data-rbe-fast]:not([data-rbe-fast="native"]), html[data-rbe-fast]:not([data-rbe-fast="native"]) body { background: var(--rbe-fast-bg, #0b1416) !important; }
+html[data-rbe-fast="native"] body > rbe-fast { display: none !important; }
+html[data-rbe-fast]:not([data-rbe-fast="native"]) body > rbe-fast { visibility: visible !important; display: block !important; }
+
 /* ---------- buttons ---------- */
 .rbe-btn {
   all: unset; display: inline-grid; place-items: center; min-width: 32px; height: 32px; padding: 0 8px; border-radius: 999px;

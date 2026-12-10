@@ -13,7 +13,8 @@
   //    to where it thought it was. Block non-user programmatic jumps down right after wake-up / feed reload.
   (() => {
     const isFeedPage = () => !location.hash && !/\/comments\//.test(location.pathname);
-    const lbOpenNow = () => document.documentElement && document.documentElement.hasAttribute('data-rbe-lb');
+    // Our lightbox, or Fast UI owning the page (<html data-rbe-fast="<route>">): the page scrolls are ours, not Reddit's
+    const lbOpenNow = () => { const r = document.documentElement; if (!r) return false; const f = r.getAttribute('data-rbe-fast'); return r.hasAttribute('data-rbe-lb') || (!!f && f !== 'native'); };
     const origScrollTo = window.scrollTo.bind(window);
     const origScroll = window.scroll.bind(window);
     const origScrollBy = window.scrollBy.bind(window);
@@ -200,10 +201,11 @@
   }
 
   // While our lightbox is open (<html data-rbe-lb>), Reddit's players behind it stay paused.
-  const lbOpen = () => document.documentElement.hasAttribute('data-rbe-lb');
+  // Fast UI owning the page counts too: Reddit's hidden players must never start under it.
+  const lbOpen = () => { const r = document.documentElement, f = r.getAttribute('data-rbe-fast'); return r.hasAttribute('data-rbe-lb') || (!!f && f !== 'native'); };
   const behindLb = el => lbOpen() && el instanceof HTMLVideoElement && !ours(el);
   function pausePlayed() { for (const v of played) { if (!v.isConnected) played.delete(v); else if (!v.paused) v.pause(); } }
-  new MutationObserver(() => { if (lbOpen()) pausePlayed(); }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-rbe-lb'] });
+  new MutationObserver(() => { if (lbOpen()) pausePlayed(); }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-rbe-lb', 'data-rbe-fast'] });
   // players inside shadow roots: catch anything that starts anyway (autoplay attribute, internal resume)
   document.addEventListener('play', e => { if (behindLb(e.target)) e.target.pause(); }, true);
   const played = new Set();   // for the safety net below (media events don't leave shadow roots)

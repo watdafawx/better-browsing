@@ -1,0 +1,183 @@
+/* Reddit Fast UI: one post card. Everything from Reddit goes in as text nodes or checked URLs; the text preview is
+   RBE.sanitize'd. Every media box has its height before paint, from the sizes in Reddit's markup (no layout shift).
+     RBE.fast.render.card(post, ctx)     → <article class="card" data-id>; ctx = { colW, cap, state }
+     RBE.fast.render.actions(post, ctx)  → the action row alone (re-rendered after a vote / save)
+     RBE.fast.render.mediaH(post, ctx)   → px of the media box (0 when none)
+     RBE.fast.render.estimate(post, ctx) → a first guess at the card's height (the list corrects it once mounted)
+   ctx.state: { saved: Set, hidden: Set, revealed: Set, seen: Set } kept by the shell for the session. */
+(() => {
+  const RBE = globalThis.RBE;
+  const fast = RBE.fast || (RBE.fast = {});
+  const h = (...a) => RBE.h(...a);
+
+  const subPath = name => '/r/' + encodeURIComponent(String(name || '').replace(/^r\//i, '')) + '/';
+  const hue = s => { let n = 0; for (const ch of s || '') n = (n * 31 + ch.charCodeAt(0)) >>> 0; return n % 360; };
+  const httpsImg = u => (u && /^https:\/\/[^/]*(redd\.it|redditstatic\.com|redditmedia\.com)\//.test(u) ? u : '');
+
+  function icon(name, url, size) {
+    const clean = String(name || '?').replace(/^(r|u)\//i, '');
+    const el = h('span', { class: 'ic', 'aria-hidden': 'true', style: { background: `hsl(${hue(clean)} 45% 42%)` } }, clean.charAt(0).toUpperCase());
+    if (size) Object.assign(el.style, { width: size + 'px', height: size + 'px' });
+    const u = httpsImg(url);
+    if (u && !/avatars\/defaults\//.test(u)) { el.style.backgroundImage = `url("${u.replace(/"/g, '%22')}")`; el.style.backgroundSize = 'cover'; el.textContent = ''; }
+    return el;
+  }
+
+  function ago(ms) {
+    if (!ms) return '';
+    const s = Math.max(0, (Date.now() - ms) / 1000);
+    for (const [sec, u] of [[31536000, 'y'], [2592000, 'mo'], [604800, 'w'], [86400, 'd'], [3600, 'h'], [60, 'm']]) if (s >= sec) return Math.floor(s / sec) + u;
+    return 'now';
+  }
+
+  // the first picture: its ratio and the srcset/preview to show
+  const first = p => (p.media && p.media.items && p.media.items[0]) || null;
+  function ratioOf(p) {
+    const m = p.media;
+    if (!m) return 0;
+    const it = first(p);
+    if (it && it.w && it.h) return it.w / it.h;
+    return m.ratio || 0;
+  }
+  function hasBigMedia(p) {
+    const m = p.media;
+    if (!m) return false;
+    if (p.kind === 'image' || p.kind === 'gallery') return !!(m.items && m.items.length);
+    if (p.kind === 'video') return !!(m.video || m.embed || m.thumb);
+    if (p.kind === 'embed') return true;
+    if (p.kind === 'text') return !!(m.items && m.items.length);   // multi_media: a text post with a picture
+    if (p.kind === 'link') return !!(m.video || m.embed);
+    return false;
+  }
+  function mediaH(p, ctx) {
+    if (!hasBigMedia(p)) return 0;
+    const r = ratioOf(p) || (p.kind === 'video' || p.kind === 'embed' ? 16 / 9 : 0);
+    const w = ctx.colW - 28;
+    return Math.round(r ? Math.min(w / r, ctx.cap) : ctx.cap);
+  }
+  function estimate(p, ctx) {
+    if (ctx.state.hidden.has(p.id)) return 56;
+    const perLine = Math.max(20, Math.floor((ctx.colW - 28) / 9.5));
+    const lines = Math.min(6, Math.ceil((p.title.length || 1) / perLine));
+    const media = mediaH(p, ctx);
+    const text = !media && p.text ? 130 : 0;
+    const link = !media && p.kind === 'link' ? 90 : 0;
+    return 20 + 22 + lines * 23.4 + 10 + (media ? media + 10 : 0) + text + link + 42;
+  }
+
+  const blurred = (p, s, ctx) => {
+    if (ctx.state.revealed.has(p.id)) return '';
+    if (p.spoiler && !s.revealSpoilers) return 'Spoiler';
+    if (p.nsfw && (s.nsfwMode === 'blur' || (s.nsfwMode === 'reddit' && p.media && p.media.blurred))) return 'NSFW';
+    return '';
+  };
+
+  function img(it, w, cls) {
+    const el = h('img', { class: cls || null, alt: '', decoding: 'async', loading: 'lazy', referrerpolicy: 'no-referrer' });
+    if (it.srcset) { el.srcset = it.srcset; el.sizes = Math.round(w) + 'px'; }
+    el.src = it.preview || it.url;
+    return el;
+  }
+
+  function media(p, ctx) {
+    const H = mediaH(p, ctx);
+    if (!H) return null;
+    const m = p.media, s = RBE.settings, veil = blurred(p, s, ctx);
+    const box = h('div', { class: 'media' + (veil ? ' blur' : ''), 'data-act': 'media', style: { height: H + 'px' } });
+    const w = ctx.colW - 28;
+    const it = first(p);
+    if (it) {
+      box.append(img(it, w, 'bg'), img(it, w, 'fg'));
+      if (p.kind === 'gallery' && m.items.length > 1) box.append(h('span', { class: 'badge' }, '1 / ' + m.items.length));
+    } else if (m.thumb || (m.video && m.video.poster)) {
+      const u = (m.video && m.video.poster) || m.thumb;
+      box.append(img({ url: u }, w, 'bg'), img({ url: u }, w, 'fg'));
+    }
+    if (m.video || m.embed || p.kind === 'embed') {
+      box.append(h('button', { class: 'play', 'data-act': m.video ? 'play' : 'media', title: 'Play', 'aria-label': 'Play' }, '▶'));
+      if (!m.video) box.append(h('span', { class: 'prov' }, (m.embed && m.embed.provider) || p.domain || 'video'));
+    }
+    if (veil) box.append(h('div', { class: 'veil', 'data-act': 'reveal' }, h('span', null, veil + ' · click to show')));
+    return box;
+  }
+
+  function linkCard(p) {
+    if (p.kind !== 'link' || !p.url || /^\/|reddit\.com\//.test(p.url)) return null;
+    let host = p.domain;
+    try { host = new URL(p.url).hostname.replace(/^www\./, ''); } catch { return null; }
+    if (!RBE.safeUrl(p.url, ['http:', 'https:'])) return null;
+    const th = p.media && (p.media.thumb || (first(p) && (first(p).preview || first(p).url)));
+    return h('a', { class: 'linkcard', href: p.url, target: '_blank', rel: 'noopener noreferrer', 'data-act': 'out' },
+      th ? h('img', { src: th, alt: '', loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer' }) : null,
+      h('div', { style: { minWidth: '0' } }, h('div', { class: 'dom' }, host + ' ↗')));
+  }
+
+  function actions(p, ctx) {
+    const st = ctx.state;
+    const v = p.vote;
+    return h('div', { class: 'act' },
+      h('span', { class: 'pill vote' + (v === 1 ? ' up' : v === -1 ? ' down' : '') },
+        h('button', { 'data-act': 'up', title: 'Upvote (A)', 'aria-label': 'Upvote', 'aria-pressed': String(v === 1) }, '⇧'),
+        h('span', { class: 'n' }, RBE.num(p.score)),
+        h('button', { 'data-act': 'down', title: 'Downvote (Z)', 'aria-label': 'Downvote', 'aria-pressed': String(v === -1) }, '⇩')),
+      h('a', { class: 'pill', href: p.permalink, 'data-act': 'open', title: 'Comments (O)' }, '💬 ', RBE.num(p.comments)),
+      h('button', { class: 'pill' + (st.saved.has(p.id) ? ' on' : ''), 'data-act': 'save', title: 'Save (S)' }, st.saved.has(p.id) ? 'Saved' : 'Save'),
+      h('button', { class: 'pill', 'data-act': 'hide', title: 'Hide (H)' }, 'Hide'),
+      RBE.settings.embedLink !== false ? h('button', { class: 'pill', 'data-act': 'discord', title: 'Copy link for Discord' }, '🔗 Discord') : null);
+  }
+
+  function card(p, ctx) {
+    if (ctx.state.hidden.has(p.id)) {
+      return h('article', { class: 'card', 'data-id': p.id },
+        h('div', { class: 'hiddenrow' }, h('span', null, 'Post hidden'), h('button', { class: 'pill', 'data-act': 'unhide' }, 'Undo')));
+    }
+    const onSub = ctx.route && ctx.route.key === 'sub' && ctx.route.sub.toLowerCase() === p.subName.toLowerCase();
+    const head = h('div', { class: 'hd' },
+      onSub ? null : icon(p.subName, p.subIcon),
+      onSub ? null : h('a', { class: 'sub', href: subPath(p.subName), 'data-go': '' }, p.sub || 'r/' + p.subName),
+      onSub ? null : h('span', { class: 'dot' }),
+      p.author ? h('a', { href: '/user/' + encodeURIComponent(p.author) + '/' }, 'u/' + p.author) : null,
+      h('span', { class: 'dot' }),
+      h('time', { title: p.created ? new Date(p.created).toLocaleString() : '' }, ago(p.created)),
+      p.nsfw ? h('span', { class: 'tag nsfw' }, 'NSFW') : null,
+      p.spoiler ? h('span', { class: 'tag spoil' }, 'Spoiler') : null);
+    const big = media(p, ctx);
+    let text = null;
+    if (!big && p.text) {
+      text = h('div', { class: 'tx' });
+      text.innerHTML = RBE.sanitize(p.text);
+    }
+    return h('article', { class: 'card' + (ctx.state.seen.has(p.id) ? ' seen' : ''), 'data-id': p.id },
+      head,
+      h('a', { class: 'ti', href: p.permalink, 'data-act': 'open', dir: 'auto' }, p.title),
+      p.flair ? h('div', { style: { margin: '-2px 0 6px' } }, h('span', { class: 'flair' }, p.flair)) : null,
+      big, text, big ? null : linkCard(p),
+      actions(p, ctx));
+  }
+
+  // Lightbox entries from our model (no request: the lightbox would otherwise fetch each post's JSON)
+  const fullRes = u => { const m = /^https?:\/\/preview\.redd\.it\/([^?]+\.(?:jpe?g|png|webp|gif))/i.exec(u || ''); return m ? 'https://i.redd.it/' + m[1] : u; };
+  function lbItems(p) {
+    const m = p.media || {};
+    const want = RBE.settings.lightboxPosts || 'all';
+    const out = [];
+    const emb = p.url && RBE.embedFromUrl ? RBE.embedFromUrl(p.url) : null;
+    if (emb && want !== 'images') out.push(emb);
+    else if (m.video && want !== 'images') out.push({ type: 'rvideo', hls: m.video.hls, fallback: m.video.mp4 || '', poster: m.video.poster || '' });
+    else if (m.embed && want !== 'images') out.push({ type: 'embed', src: m.embed.src, site: m.embed.provider || p.domain });
+    else for (const it of m.items || []) out.push({ type: 'image', src: fullRes(it.url), thumb: it.preview || it.url, w: it.w, h: it.h });
+    if (out.length || want !== 'all') return out;
+    const ext = p.url && !/^\/|reddit\.com\//.test(p.url) && RBE.safeUrl(p.url, ['http:', 'https:']) ? p.url : '';
+    let domain = '';
+    try { domain = ext ? new URL(ext).hostname : ''; } catch {}
+    return [{ type: 'text', link: ext ? { type: 'link', url: ext, domain } : null }];
+  }
+  function lbData(p) {
+    return { name: p.id, id: p.id.replace(/^t3_/, ''), title: p.title, permalink: p.permalink, subreddit: p.subName,
+      subreddit_name_prefixed: p.sub || 'r/' + p.subName, author: p.author, author_fullname: p.authorId,
+      created_utc: p.created / 1000, score: p.score, num_comments: p.comments, link_flair_text: p.flair || null,
+      over_18: p.nsfw, spoiler: p.spoiler, selftext_html: p.text || '', url: p.url, domain: p.domain };
+  }
+
+  fast.render = { card, actions, mediaH, estimate, icon, ago, lbItems, lbData, subPath };
+})();

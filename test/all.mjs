@@ -31,6 +31,8 @@ const runs = [
   ['Reddit, Firefox', ...node('test/offline.mjs'), { BROWSER: 'firefox' }],
   ['Reddit, Chromium, Fast UI API', ...node('test/reddit-fast-api-offline.mjs')],
   ['Reddit, Firefox, Fast UI API', ...node('test/reddit-fast-api-offline.mjs'), { BROWSER: 'firefox' }],
+  ['Reddit, Chromium, Fast UI', ...node('test/reddit-fast-offline.mjs')],
+  ['Reddit, Firefox, Fast UI', ...node('test/reddit-fast-offline.mjs'), { BROWSER: 'firefox' }],
   ['Instagram, Chromium', ...node('test/instagram-offline.mjs')],
   ['Instagram, Firefox', ...node('test/instagram-offline.mjs'), { BROWSER: 'firefox' }],
   ['Pinterest, Chromium', ...node('test/pinterest-offline.mjs')],

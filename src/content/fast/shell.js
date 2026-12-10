@@ -1,0 +1,577 @@
+/* Reddit Fast UI: the shell, the router and the feed view (Home "For you", subreddits, Popular, All).
+   Mounted once per page load when flag.js says Fast UI owns the route: <rbe-fast class="rbe-root" data-rbe-ui> in
+   <body> with an open shadow root (main.js leaves clicks inside .rbe-root alone; content.css hides the rest of body).
+     - The first page is the landed document's own markup (0 requests). An in-app navigation fetches the route's HTML
+       document or its learned reload-url (1 request, what a page load costs); paging follows the load-after URL in the
+       previous page (the rule in FAST-UI-PLAN.md: only requests Reddit's own page sends).
+     - Navigation: pushState entries marked { rbe: 1 }; a window capture popstate listener renders them and keeps them
+       from Reddit's hidden router. A route we do not own is a normal page load.
+     - Each route keeps its posts, row heights and scrollY for the session: Back is instant, on the same pixel.
+     - The post viewer and the image viewer are today's viewer.js / lightbox.js, fed through RBE.feedSource.
+     - Escape hatches: the Native button and Alt+Shift+R show Reddit's own page; a failing route hands itself back. */
+(() => {
+  const RBE = globalThis.RBE;
+  const fast = RBE.fast;
+  if (!fast || !fast.routeOf) return;
+  const h = (...a) => RBE.h(...a);
+  const R = () => fast.render;
+  const log = (...a) => console.info('[RBE fast]', ...a);
+
+  const landedUrl = location.pathname + location.search;
+  const state = { saved: new Set(), hidden: new Set(), revealed: new Set(), seen: new Set() };
+  const views = new Map();            // route url -> view
+  let view = null, route = null, list = null, mounted = false, host = null, sr = null, ui = {}, sel = '';
+  let colW = 732, cap = 540;
+
+  // ---------- recent subreddits (rail), kept locally ----------
+  const RECENT = 'rbe-fast-subs';
+  // A sub's header (id, counts, joined) only comes with its document, not with the community-more-posts partial
+  // a learned reload URL fetches; one shared object per sub, kept across loads
+  const SUBINFO = 'rbe-fast-subinfo';
+  const subInfo = new Map();
+  function saveSubs() {
+    try { localStorage.setItem(SUBINFO, JSON.stringify([...subInfo.entries()].slice(-40))); } catch {}
+  }
+  function subOf(name, fresh) {
+    if (!name) return null;
+    const k = name.toLowerCase();
+    if (!subInfo.size) { try { for (const [n, v] of JSON.parse(localStorage.getItem(SUBINFO) || '[]')) if (v && v.id) subInfo.set(n, v); } catch {} }
+    if (fresh) {
+      const s = subInfo.get(k);
+      if (s) Object.assign(s, fresh); else subInfo.set(k, fresh);
+      saveSubs();
+    }
+    return subInfo.get(k) || null;
+  }
+  const recent = () => { try { const a = JSON.parse(localStorage.getItem(RECENT) || '[]'); if (!Array.isArray(a)) return []; const seen = new Set(); return a.filter(x => x && typeof x.n === 'string' && !seen.has(x.n.toLowerCase()) && seen.add(x.n.toLowerCase())).slice(0, 15); } catch { return []; } };
+  function remember(name, icon) {
+    if (!name || /^(popular|all)$/i.test(name) || name.includes('+')) return;
+    const all = recent(), same = x => x.n.toLowerCase() === name.toLowerCase();
+    const old = all.find(same), a = all.filter(x => !same(x));
+    a.unshift({ n: name, i: icon || (old && old.i) || '' });
+    try { localStorage.setItem(RECENT, JSON.stringify(a.slice(0, 15))); } catch {}
+  }
+
+  // ---------- views ----------
+  function newView(r) {
+    return { url: r.url, route: r, posts: [], byId: new Map(), seen: new Set(), next: '', sub: null, heights: new Map(), y: 0,
+      loading: false, done: false, err: '', started: false };
+  }
+  function addPosts(v, posts) {
+    const hide = RBE.settings.nsfwMode === 'hide';
+    const fresh = [];
+    for (const p of posts) {
+      if (hide && p.nsfw) continue;
+      if (p.vote) { /* Reddit's own state wins over ours from an earlier page */ }
+      v.posts.push(p); v.byId.set(p.id, p); fresh.push(p);
+    }
+    if (v === view && list) list.append(fresh.map(p => ({ key: p.id, post: p })));
+    return fresh.length;
+  }
+
+  // ---------- data ----------
+  async function loadFirst(v) {
+    if (v.started) return;
+    v.started = true;
+    v.loading = true; foot();
+    const r = await fast.api.first(v.url, { seen: v.seen, allowLanded: v.url === landedUrl });
+    v.loading = false;
+    take(v, r, true);
+  }
+  async function loadMore(v = view) {
+    if (!v || v.loading || v.done || !v.next) return false;
+    if (fast.api.pausedFor()) { v.err = 'rate'; foot(); setTimeout(() => { v.err = ''; loadMore(v); }, fast.api.pausedFor() + 200); return false; }
+    v.loading = true; v.err = ''; foot();
+    const r = await fast.api.page(v.next, { seen: v.seen });
+    v.loading = false;
+    return take(v, r, false);
+  }
+  function take(v, r, isFirst) {
+    if (r.ok) {
+      if (isFirst && r.moved) retarget(v, r.moved);
+      if (r.sub) v.sub = subOf(r.sub.name, r.sub);
+      else if (!v.sub && v.route.key === 'sub') v.sub = subOf(v.route.sub);
+      const n = addPosts(v, r.posts);
+      v.next = r.next || '';
+      v.done = !v.next;
+      if (isFirst && v === view) { header(); if (v.route.key === 'sub') remember(v.route.sub, (v.posts.find(p => p.subIcon && p.subName.toLowerCase() === v.route.sub.toLowerCase()) || {}).subIcon); }
+      log(isFirst ? 'first page' : 'page', v.url, '+' + n, 'posts', r.counts ? '(ads dropped ' + r.counts.ads + ')' : '', v.done ? 'end' : '');
+      foot();
+      // a page whose posts were all dupes/ads: keep going while the list is short
+      if (!isFirst && n === 0 && !v.done && v === view) setTimeout(() => list && list.refresh(), 0);
+      return n > 0;
+    }
+    if (r.kind === 'rate' || r.kind === 'paused') {
+      v.err = 'rate'; foot();
+      setTimeout(() => { if (v.err === 'rate') { v.err = ''; isFirst ? (v.started = false, loadFirst(v)) : loadMore(v); } }, fast.api.pausedFor() + 300);
+      return false;
+    }
+    if (r.kind === 'drift' || r.kind === 'open') { giveBack(v.route, r.why || r.kind); return false; }
+    if (r.kind === 'auth') { v.err = 'auth'; foot(); return false; }
+    v.err = r.why || r.kind; foot();
+    if (isFirst) v.started = false;
+    return false;
+  }
+
+  // Reddit redirected the route (/r/all/ → /): the view becomes the route it landed on
+  function retarget(v, url) {
+    const nr = fast.routeOf(url);
+    if (!nr) return;
+    views.delete(v.url);
+    v.route = nr; v.url = nr.url;
+    views.set(nr.url, v);
+    if (v === view) {
+      route = nr;
+      try { history.replaceState({ rbe: 1 }, '', nr.url); } catch {}
+      document.documentElement.setAttribute('data-rbe-fast', nr.key);
+      rail();
+    }
+  }
+
+  // A route Reddit changed under us: Reddit's own page takes it back for the session
+  function giveBack(r, why) {
+    fast.fail(r.key, why);
+    RBE.toast('Reddit changed something; showing its own page');
+    if ((r.url === landedUrl) && document.querySelector('shreddit-feed')) { unmountForNative(); return; }
+    location.reload();
+  }
+
+  // ---------- layout numbers ----------
+  function measure() {
+    const w = ui.list ? ui.list.getBoundingClientRect().width : 0;
+    if (w > 100) colW = w;
+    const m = +RBE.settings.presets?.maxMediaHeight || 0;
+    cap = Math.round(m > 0 ? m : Math.min(640, Math.max(320, innerHeight * 0.7)));
+  }
+  const ctx = () => ({ colW, cap, state, route });
+
+  // ---------- list ----------
+  function mountList() {
+    list = fast.vlist({
+      el: ui.list,
+      overscan: 1.2,
+      estimate: row => R().estimate(row.post, ctx()),
+      mount(row, node) { node.replaceChildren(R().card(row.post, ctx())); if (row.post.id === sel) node.firstChild.classList.add('sel'); },
+      unmount(node) { const v = node.querySelector('video'); if (v) RBE.destroyVideos(node); },
+      onNearEnd: () => loadMore()
+    });
+  }
+  function showView(v, y) {
+    view = v;
+    route = v.route;
+    measure();
+    list.setRows(v.posts.map(p => ({ key: p.id, post: p })), v.heights);
+    header(); foot(); rail();
+    document.title = route.key === 'home' ? 'Reddit' : (route.sub.includes('+') ? 'r/' + route.sub : 'r/' + route.sub);
+    scrollTo({ top: y || 0, behavior: 'instant' });
+    list.refresh();
+    if (!v.started) loadFirst(v);
+  }
+
+  // ---------- header, rail, foot ----------
+  function header() {
+    if (!ui.head) return;
+    const r = route, s = view && view.sub;
+    const tabs = [['/', 'Home'], ['/r/popular/', 'Popular']];     // /r/all/ now redirects to Home
+    ui.tabs.replaceChildren(...tabs.map(([u, t]) => h('a', { class: 'tab' + (activeTab(u) ? ' on' : ''), href: u, 'data-go': '' }, t)));
+    if (r.key !== 'sub') { ui.head.replaceChildren(); return; }
+    const name = s && s.name && s.name.toLowerCase() === r.sub.toLowerCase() ? s.name : r.sub;
+    const icon = (view.posts.find(p => p.subName.toLowerCase() === r.sub.toLowerCase()) || {}).subIcon;
+    const meta = s && s.name ? [s.weekly ? RBE.num(s.weekly) + ' weekly visitors' : '', s.contributions ? RBE.num(s.contributions) + ' weekly contributions' : ''].filter(Boolean).join(' · ') : '';
+    const special = /^(popular|all)$/i.test(r.sub) || r.sub.includes('+');
+    const base = '/r/' + r.sub + '/';
+    const sorts = [['', 'Best'], ['hot', 'Hot'], ['new', 'New'], ['top', 'Top'], ['rising', 'Rising']];
+    ui.head.replaceChildren(
+      special ? null : h('div', { class: 'subhdr' },
+        R().icon(name, icon, 56),
+        h('div', { class: 'grow' }, h('h1', null, 'r/' + name), meta ? h('div', { class: 'meta' }, meta) : null,
+          s && s.title && s.title !== name ? h('div', { class: 'meta' }, s.title) : null),
+        s && s.id ? h('button', { class: 'join' + (s.joined ? ' on' : ''), 'data-act': 'join' }, s.joined ? 'Joined' : 'Join') : null),
+      h('div', { class: 'sorts' }, ...sorts.filter(([k]) => !(special && k === '')).map(([k, t]) => {
+        const on = (r.sort || (special ? 'hot' : '')) === k;
+        return h('a', { class: 'chip' + (on ? ' on' : ''), href: base + (k ? k + '/' : ''), 'data-go': '' }, t);
+      })));
+  }
+  const activeTab = u => (u === '/' ? route.key === 'home' : route.key === 'sub' && ('/r/' + route.sub.toLowerCase() + '/') === u);
+  function rail() {
+    if (!ui.rail) return;
+    const item = (u, label, icon, on) => h('a', { class: 'ri' + (on ? ' on' : ''), href: u, 'data-go': '' }, icon, label);
+    const cur = route.key === 'sub' ? route.sub.toLowerCase() : '';
+    ui.rail.replaceChildren(
+      item('/', 'Home', h('span', { class: 'ic' }, '⌂'), route.key === 'home'),
+      item('/r/popular/', 'Popular', h('span', { class: 'ic' }, '↗'), cur === 'popular'),
+      recent().length ? h('h4', null, 'Recent') : null,
+      ...recent().map(x => item('/r/' + x.n + '/', 'r/' + x.n, R().icon(x.n, x.i), cur === x.n.toLowerCase())));
+  }
+  function foot() {
+    if (!ui.foot || !view) return;
+    const v = view;
+    let c;
+    if (v.err === 'rate') c = h('div', { class: 'banner' }, 'Reddit is rate-limiting; waiting…', h('div', { class: 'spin' }));
+    else if (v.err === 'auth') c = h('div', { class: 'banner' }, 'Signed out.', h('a', { class: 'lnk', href: '/login/' }, 'Sign in on Reddit'));
+    else if (v.err) c = h('div', { class: 'banner' }, 'Couldn’t load more (' + v.err + ').', h('button', { class: 'lnk', 'data-act': 'retry' }, 'Retry'));
+    else if (v.loading) c = h('div', { class: 'spin' });
+    else if (v.done && v.posts.length) c = h('div', null, 'You’ve reached the end.');
+    else if (v.done) c = h('div', null, 'No posts here.');
+    else c = null;
+    ui.foot.replaceChildren(...[c].filter(Boolean));
+  }
+
+  // ---------- navigation ----------
+  function go(url, push = true) {
+    const r = fast.routeOf(url);
+    if (!r || !fast.owns(url)) { location.assign(url); return; }
+    if (view) view.y = scrollY;
+    closeOverlays();
+    if (push) history.pushState({ rbe: 1 }, '', r.url);
+    let v = views.get(r.url);
+    if (!v) { v = newView(r); views.set(r.url, v); if (views.size > 10) views.delete(views.keys().next().value); }
+    document.documentElement.setAttribute('data-rbe-fast', r.key);
+    showView(v, push ? 0 : v.y);
+  }
+  function closeOverlays() {
+    try { if (RBE.lightboxOpen && RBE.lightboxOpen()) RBE.closeLightbox(); } catch {}
+    try { if (RBE.viewerOpen && RBE.viewerOpen()) RBE.closeViewer(true); } catch {}
+  }
+
+  addEventListener('popstate', e => {
+    if (!mounted) return;
+    const r = fast.routeOf();
+    let st = null;
+    try { st = history.state; } catch {}
+    if (!r || !fast.owns()) { if (st && st.rbe === 1) { e.stopImmediatePropagation(); location.reload(); } return; }
+    e.stopImmediatePropagation();
+    if (view && view.url === r.url) return;
+    go(r.url, false);
+  }, true);
+
+  // ---------- escape hatch ----------
+  function toNative() {
+    pauseOurs();
+    closeOverlays();
+    fast.escape(true);
+    if (location.pathname + location.search === landedUrl && document.querySelector('shreddit-feed')) { unmountForNative(); return; }
+    location.reload();
+  }
+  function unmountForNative() {
+    if (view) view.y = scrollY;
+    document.documentElement.setAttribute('data-rbe-fast', 'native');
+    RBE.feedSource = null;
+    pill();
+  }
+  function toFast() {
+    fast.escape(false);
+    // still on the page Fast UI left (Reddit's own app didn't navigate): show it again, no reload
+    const r = fast.routeOf();
+    if (mounted && view && r && r.url === view.url && fast.owns()) {
+      const b = document.getElementById('rbe-fast-pill'); if (b) b.remove();
+      document.documentElement.setAttribute('data-rbe-fast', r.key);
+      RBE.feedSource = provider();
+      scrollTo({ top: view.y || 0, behavior: 'instant' });
+      list && list.refresh();
+      return;
+    }
+    const u = new URL(location.href);
+    if (u.searchParams.get('rbe') === 'native') { u.searchParams.delete('rbe'); location.replace(u.href); return; }
+    location.reload();
+  }
+  // a small way back while escaped
+  function pill() {
+    if (!RBE.settings.fastUi || !fast.isEscaped() || document.getElementById('rbe-fast-pill')) return;
+    const b = h('button', { id: 'rbe-fast-pill', class: 'rbe-root', 'data-rbe-ui': '', title: 'Back to Fast UI (Alt+Shift+R)',
+      style: { position: 'fixed', right: '16px', bottom: '16px', zIndex: 2147483000, padding: '8px 14px', borderRadius: '999px',
+        border: '0', background: '#ff4500', color: '#fff', font: '600 13px system-ui, sans-serif', cursor: 'pointer', boxShadow: '0 4px 16px rgba(0,0,0,.35)' },
+      onclick: toFast }, '⚡ Fast UI');
+    document.documentElement.append(b);
+  }
+
+  // ---------- actions ----------
+  const postOf = id => view && view.byId.get(id);
+  function rerenderActions(id) {
+    const node = list && list.nodes().find(n => n._key === id);
+    const p = postOf(id);
+    const old = node && node.querySelector('.act');
+    if (old && p) old.replaceWith(R().actions(p, ctx()));
+  }
+  function rerender(id) {
+    const node = list && list.nodes().find(n => n._key === id);
+    const p = postOf(id);
+    if (node && p) { RBE.destroyVideos(node); node.replaceChildren(R().card(p, ctx())); if (id === sel) node.firstChild.classList.add('sel'); }
+  }
+  const unlearned = what => RBE.toast(`${what} once on Reddit's own page (Alt+Shift+R) so Fast UI can learn how`);
+  async function vote(id, dir) {
+    const p = postOf(id);
+    if (!p) return;
+    const prev = p.vote, next = prev === dir ? 0 : dir;
+    p.vote = next; p.score += next - prev;
+    rerenderActions(id);
+    const r = await fast.writes.vote(id, next);
+    if (!r.ok) {
+      p.vote = prev; p.score -= next - prev; rerenderActions(id);
+      if (r.why === 'unlearned') unlearned('Vote'); else RBE.toast('Vote failed: ' + r.why);
+    }
+  }
+  async function save(id) {
+    const on = !state.saved.has(id);
+    on ? state.saved.add(id) : state.saved.delete(id);
+    rerenderActions(id);
+    const r = await fast.writes.save(id, on);
+    if (!r.ok) {
+      on ? state.saved.delete(id) : state.saved.add(id); rerenderActions(id);
+      if (r.why === 'unlearned') unlearned('Save a post'); else RBE.toast('Save failed: ' + r.why);
+    } else RBE.toast(on ? 'Saved' : 'Removed from saved');
+  }
+  async function hide(id, on) {
+    on ? state.hidden.add(id) : state.hidden.delete(id);
+    rerender(id);
+    const r = await fast.writes.hide(id, on);
+    if (!r.ok) {
+      on ? state.hidden.delete(id) : state.hidden.add(id); rerender(id);
+      if (r.why === 'unlearned') unlearned('Hide a post'); else RBE.toast('Hide failed: ' + r.why);
+    }
+  }
+  async function join() {
+    const s = view && view.sub;
+    if (!s || !s.id) return;
+    const on = !s.joined;
+    s.joined = on; header();
+    const r = await fast.writes.join(s.id, on);
+    if (!r.ok) {
+      s.joined = !on; header();
+      if (r.why === 'unlearned') unlearned('Join a community'); else RBE.toast((on ? 'Join' : 'Leave') + ' failed: ' + r.why);
+    } else { saveSubs(); RBE.toast(on ? 'Joined r/' + s.name : 'Left r/' + s.name); }
+  }
+
+  function pauseOurs() { if (sr) sr.querySelectorAll('video').forEach(v => { try { v.pause(); } catch {} }); }
+
+  function openPost(p) {
+    if (!p) return;
+    state.seen.add(p.id);
+    select(p.id, false);
+    const mode = RBE.settings.viewerMode;
+    pauseOurs();
+    if (mode === 'off') { location.assign(p.permalink); return; }
+    if (mode === 'lightbox') { openLb(p, 0); return; }
+    RBE.openViewer(p.permalink, null, mode === 'inline' ? 'side' : mode);
+  }
+  function openLb(p, index) {
+    if (!RBE.openLightbox || RBE.settings.lightbox === false) { openPost(p); return; }
+    pauseOurs();
+    state.seen.add(p.id);
+    RBE.openLightbox({ postId: p.id, index: index || 0, scope: 'feed' });
+  }
+  function playInline(node, p) {
+    const m = p.media && p.media.video;
+    const box = node.querySelector('.media');
+    if (!m || !box || RBE.settings.videoMode === 'off') { openLb(p, 0); return; }
+    pauseOurs();
+    const v = h('video', { class: 'fg', poster: m.poster || null, controls: true, playsinline: true });
+    v.dataset.rbeOwn = '1';
+    box.replaceChildren(v);
+    RBE.attachRedditVideo(v, { type: 'rvideo', hls: m.hls, fallback: m.mp4 || '', poster: m.poster || '' });
+    RBE.setupOwnVideo(v);
+  }
+
+  function onClick(e) {
+    if (e.button !== 0) return;
+    const path = e.composedPath();
+    const inShadow = n => n && n.getRootNode && n.getRootNode() === sr;
+    const el = path.find(n => n.nodeType === 1 && inShadow(n) && (n.hasAttribute('data-act') || n.hasAttribute('data-go')));
+    const cardEl = path.find(n => n.nodeType === 1 && inShadow(n) && n.classList && n.classList.contains('card'));
+    const id = cardEl && cardEl.getAttribute('data-id');
+    const p = id && postOf(id);
+    const mod = e.ctrlKey || e.metaKey || e.shiftKey || e.altKey;
+    if (el && el.hasAttribute('data-go')) {
+      if (mod) return;
+      e.preventDefault();
+      go(new URL(el.getAttribute('href'), location.origin).pathname + new URL(el.getAttribute('href'), location.origin).search);
+      return;
+    }
+    const act = el && el.getAttribute('data-act');
+    if (act === 'out' || (act === 'open' && mod)) return;          // the browser's own link handling
+    if (!act && path.some(n => n.nodeType === 1 && inShadow(n) && n.tagName === 'A')) return;   // user links: a page load
+    if (!act && !p) return;
+    const sel2 = getSelection && String(getSelection());
+    if (!act && sel2 && sel2.length > 2) return;
+    e.preventDefault();
+    switch (act) {
+      case 'up': return vote(id, 1);
+      case 'down': return vote(id, -1);
+      case 'save': return save(id);
+      case 'hide': return hide(id, true);
+      case 'unhide': return hide(id, false);
+      case 'discord': return RBE.copyEmbed(p.permalink);
+      case 'join': return join();
+      case 'retry': view.err = ''; return view.started ? loadMore() : loadFirst(view);
+      case 'native': return toNative();
+      case 'settings': return RBE.openSettingsPanel && RBE.openSettingsPanel();
+      case 'reveal': state.revealed.add(id); return rerender(id);
+      case 'play': return playInline(cardEl.parentElement, p);
+      case 'media': {
+        if (cardEl.querySelector('.media.blur')) { state.revealed.add(id); return rerender(id); }
+        return openLb(p, 0);
+      }
+      case 'open': default: return openPost(p);
+    }
+  }
+
+  // ---------- selection + keys ----------
+  function select(id, scroll) {
+    if (sel && sel !== id) list.nodes().forEach(n => { if (n._key === sel && n.firstChild) n.firstChild.classList.remove('sel'); });
+    sel = id;
+    const node = list.nodes().find(n => n._key === id);
+    if (node && node.firstChild) node.firstChild.classList.add('sel');
+    if (scroll) reveal(id, 'start');
+  }
+  function reveal(id, how) {
+    const off = list.offsetOf(id);
+    if (off == null) return;
+    const top = ui.list.getBoundingClientRect().top + scrollY + off;
+    const y = how === 'center' ? top - innerHeight / 3 : top - (parseInt(getComputedStyle(host).getPropertyValue('--top')) || 52) - 8;
+    scrollTo({ top: Math.max(0, y), behavior: 'instant' });
+  }
+  function current() {
+    if (sel && view.byId.has(sel)) {
+      const n = list.nodes().find(x => x._key === sel);
+      if (n) { const r = n.getBoundingClientRect(); if (r.bottom > 60 && r.top < innerHeight) return sel; }
+    }
+    // the first card whose top is below the top bar
+    const nodes = list.nodes().map(n => [n, n.getBoundingClientRect()]).filter(([, r]) => r.bottom > 70).sort((a, b) => a[1].top - b[1].top);
+    return nodes.length ? nodes[0][0]._key : '';
+  }
+  function step(dir) {
+    const rows = view.posts;
+    const cur = current();
+    let i = rows.findIndex(p => p.id === cur);
+    if (!sel || sel !== cur) i = dir > 0 ? i - 1 : i + 1;
+    const next = rows[Math.max(0, Math.min(rows.length - 1, i + dir))];
+    if (next) select(next.id, true);
+    if (dir > 0 && rows.length - i < 6) loadMore();
+  }
+  function onKey(e) {
+    if (!mounted || document.documentElement.getAttribute('data-rbe-fast') === 'native') {
+      if (e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyR' && fast.isEscaped()) { e.preventDefault(); toFast(); }
+      return;
+    }
+    if (e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyR') { e.preventDefault(); e.stopImmediatePropagation(); toNative(); return; }
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if ((RBE.viewerOpen && RBE.viewerOpen()) || (RBE.lightboxOpen && RBE.lightboxOpen())) return;
+    const t = e.composedPath()[0];
+    if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+    if (document.getElementById('rbe-settings-panel') || document.querySelector('.rbe-panel-open')) return;
+    const id = () => current();
+    const k = e.key;
+    let done = true;
+    if (k === 'j') step(1);
+    else if (k === 'k') step(-1);
+    else if (k === 'o' || k === 'Enter') openPost(postOf(id()));
+    else if (k === 'l') { const p = postOf(id()); if (p) openLb(p, 0); }
+    else if (k === 'a') { const i = id(); if (i) vote(i, 1); }
+    else if (k === 'z') { const i = id(); if (i) vote(i, -1); }
+    else if (k === 's') { const i = id(); if (i) save(i); }
+    else if (k === 'h') { const i = id(); if (i) hide(i, !state.hidden.has(i)); }
+    else if (k === '/') ui.search.focus();
+    else if (/^[a-z]$/i.test(k) && !e.shiftKey) done = true;     // other plain letters: never Reddit's hidden hotkeys
+    else done = false;
+    if (done) { e.preventDefault(); e.stopImmediatePropagation(); }
+  }
+
+  // ---------- providers for the viewer and the image viewer ----------
+  function provider() {
+    const want = () => RBE.settings.lightboxPosts || 'all';
+    const keep = p => {
+      if (state.hidden.has(p.id)) return false;
+      const w = want();
+      if (w === 'images') return p.kind === 'image' || p.kind === 'gallery' || (p.kind === 'text' && p.media && p.media.items && p.media.items.length > 0);
+      if (w === 'media') return p.kind !== 'text' && p.kind !== 'link' ? true : !!(p.media && (p.media.items.length || p.media.video || p.media.embed));
+      return true;
+    };
+    const entry = (p, force) => {
+      let items = R().lbItems(p);
+      if (!items.length && force) items = [{ type: 'text', link: null }];
+      return { id: p.id, data: R().lbData(p), items: items.length ? items : null, forceText: !!force };
+    };
+    return {
+      entries(includeId) { return view.posts.filter(p => keep(p) || p.id === includeId).map(p => entry(p, p.id === includeId && !keep(p))); },
+      more: async () => { const before = view.posts.length; await loadMore(); return view.posts.length > before; },
+      reveal: id => { state.seen.add(id); select(id, false); reveal(id, 'center'); },
+      step(permalink, dir) {
+        const i = view.posts.findIndex(p => p.permalink === permalink);
+        const next = view.posts[(i < 0 ? (dir > 0 ? -1 : view.posts.length) : i) + dir];
+        if (!next) { if (dir > 0) loadMore(); return ''; }
+        state.seen.add(next.id);
+        select(next.id, false);
+        reveal(next.id, 'center');
+        return next.permalink;
+      },
+      topBar: () => ui.top
+    };
+  }
+
+  // ---------- shell ----------
+  function colors() {
+    const t = fast.palette();
+    host.style.cssText = `--bg:${t.bg};--card:${t.card};--hover:${t.hover};--border:${t.border};--text:${t.text};--weak:${t.weak};--accent:${t.accent};color-scheme:${t.dark ? 'dark' : 'light'};visibility:visible!important;display:block`;
+    document.documentElement.style.setProperty('--rbe-fast-bg', t.bg);
+  }
+  function build() {
+    host = document.createElement('rbe-fast');
+    host.className = 'rbe-root';
+    host.setAttribute('data-rbe-ui', '');
+    sr = host.attachShadow({ mode: 'open' });
+    const css = RBE.FAST_CSS || '';
+    try { const sheet = new CSSStyleSheet(); sheet.replaceSync(css); sr.adoptedStyleSheets = [sheet]; }
+    catch { sr.append(h('style', null, css)); }
+    ui.search = h('input', { type: 'search', placeholder: 'Search Reddit or go to r/…', spellcheck: 'false', autocomplete: 'off' });
+    ui.search.addEventListener('keydown', e => {
+      if (e.key === 'Escape') { ui.search.blur(); return; }
+      if (e.key !== 'Enter') return;
+      const q = ui.search.value.trim();
+      if (!q) return;
+      const m = /^\/?r\/([A-Za-z0-9_+]{2,200})\/?$/i.exec(q);
+      ui.search.blur();
+      if (m) go('/r/' + m[1] + '/');
+      else location.assign('/search/?q=' + encodeURIComponent(q) + (route.key === 'sub' && !/^(popular|all)$/i.test(route.sub) ? '&restrict_sr=1&sr_name=' + encodeURIComponent(route.sub) : ''));
+    });
+    ui.tabs = h('nav', { class: 'tabs' });
+    ui.top = h('header', { class: 'top' },
+      h('a', { class: 'logo', href: '/', 'data-go': '', title: 'Home' }, 'reddit', h('b', null, '⚡')),
+      ui.tabs,
+      h('div', { class: 'search' }, ui.search),
+      h('button', { class: 'tbtn', 'data-act': 'settings', title: 'Better Browsing settings' }, '⚙', h('span', { class: 'lbl' }, 'Settings')),
+      h('button', { class: 'tbtn', 'data-act': 'native', title: 'Show Reddit’s own page (Alt+Shift+R)' }, '↩', h('span', { class: 'lbl' }, 'Native Reddit')));
+    ui.rail = h('nav', { class: 'rail' });
+    ui.head = h('div');
+    ui.list = h('div', { class: 'list' });
+    ui.foot = h('div', { class: 'foot' });
+    sr.append(ui.top, h('div', { class: 'wrap' }, ui.rail, h('main', { class: 'col' }, ui.head, ui.list, ui.foot)));
+    sr.addEventListener('click', onClick);
+    colors();
+    document.body.append(host);
+  }
+
+  function mount() {
+    if (mounted) return;
+    const r = fast.apply();
+    if (!r) { pill(); return; }
+    if (!document.body) return;
+    mounted = true;
+    try { history.scrollRestoration = 'manual'; } catch {}
+    try { history.replaceState(Object.assign({}, history.state || {}, { rbe: 1 }), ''); } catch {}
+    build();
+    mountList();
+    const v = newView(r);
+    views.set(r.url, v);
+    RBE.feedSource = provider();
+    showView(v, 0);
+    addEventListener('resize', () => { const w = colW; measure(); if (Math.abs(w - colW) > 1 && list) { list.setRows(view.posts.map(p => ({ key: p.id, post: p })), view.heights); } }, { passive: true });
+    RBE.onSettings(() => { if (!host) return; colors(); if (!RBE.settings.fastUi && document.documentElement.getAttribute('data-rbe-fast') !== 'native') { document.documentElement.removeAttribute('data-rbe-fast'); } });
+  }
+
+  addEventListener('keydown', onKey, true);
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mount, { once: true });
+  else mount();
+  fast.go = go;
+  fast.toNative = toNative;
+  fast.state = () => ({ route, url: view && view.url, posts: view ? view.posts.length : 0, next: view ? view.next : '', loading: view && view.loading, err: view && view.err, mounted: list ? list.mounted() : 0, views: views.size });
+})();

@@ -314,7 +314,7 @@
       document.documentElement.append(this.root);
     }
     applySideGeometry() {
-      const header = document.querySelector('reddit-header-large, reddit-header-small, header[class*="header" i], shreddit-app > header');
+      const header = (RBE.feedSource && RBE.feedSource.topBar && RBE.feedSource.topBar()) || document.querySelector('reddit-header-large, reddit-header-small, header[class*="header" i], shreddit-app > header');
       const top = header ? Math.max(0, Math.round(header.getBoundingClientRect().bottom)) : 0;
       document.documentElement.style.setProperty('--rbe-side-top', top + 'px');
       document.documentElement.style.setProperty('--rbe-side-w', Math.min(85, Math.max(25, RBE.settings.sideWidth)) + 'vw');
@@ -367,6 +367,14 @@
     push(permalink) { this.stack.push(permalink); this.show(permalink); }
     pop() { if (this.stack.length > 1) { this.stack.pop(); this.show(this.stack[this.stack.length - 1]); } }
     feedStep(dir) {
+      if (RBE.feedSource) {
+        // Fast UI: step through its list (Reddit's hidden posts are not the feed on screen)
+        const next = RBE.feedSource.step(this.permalink, dir);
+        if (!next) { RBE.toast(dir > 0 ? 'Loading more…' : 'First post'); return; }
+        this.stack = [next];
+        this.show(next, null);
+        return;
+      }
       const posts = [...document.querySelectorAll('shreddit-post')].filter(p => p.offsetParent !== null && p.getAttribute('permalink'));
       let i = posts.indexOf(this.postEl);
       if (i === -1) i = dir > 0 ? -1 : posts.length;

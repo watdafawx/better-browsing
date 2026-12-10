@@ -139,6 +139,9 @@
   function html(textIn, opts) {
     const t = document.createElement('template');
     t.innerHTML = typeof textIn === 'string' ? textIn : '';
+    // Streamed pages (Home) put their chunks in <template for="s_…"> that Reddit's script swaps in later;
+    // a template's content is out of querySelector's reach, so unwrap them (they can nest)
+    for (let i = 0, tpl; i < 50 && (tpl = t.content.querySelector('template[for]')); i++) tpl.replaceWith(tpl.content);
     return root(t.content, opts);
   }
 

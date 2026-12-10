@@ -87,7 +87,7 @@
     return run;
   }
 
-  const result = (kind, extra) => Object.assign({ ok: kind === 'ok' || kind === 'end', kind, status: 0, posts: [], next: '', reload: '', sub: null, counts: null, why: '' }, extra);
+  const result = (kind, extra) => Object.assign({ ok: kind === 'ok' || kind === 'end', kind, status: 0, posts: [], next: '', reload: '', sub: null, counts: null, why: '', moved: '' }, extra);
 
   async function fetchHtml(url, { signal, timeoutMs = 15000 } = {}) {
     const ctl = new AbortController();
@@ -97,7 +97,7 @@
     try {
       const r = await pageFetch(url, { credentials: 'include', headers: { Accept: 'text/html' }, signal: ctl.signal });
       const text = r.ok ? await r.text() : '';
-      return { status: r.status, text, retryAfter: Number(r.headers.get('retry-after')) || 0 };
+      return { status: r.status, text, url: r.redirected ? r.url : '', retryAfter: Number(r.headers.get('retry-after')) || 0 };
     } catch (e) {
       return { status: 0, text: '', error: ctl.signal.aborted && !(signal && signal.aborted) ? 'timeout' : (signal && signal.aborted ? 'aborted' : 'net') };
     } finally { clearTimeout(timer); if (signal) signal.removeEventListener('abort', onAbort); }
@@ -137,8 +137,11 @@
       try { parsed = P().html(r.text, { seen: opts.seen }); } catch (e) { parsed = null; }
       const bad = parsed ? guard(parsed, isDoc) : 'parse error';
       if (bad) { breaker.open(src, bad); return result('drift', { status: r.status, why: bad }); }
-      if (isDoc && parsed.reload) learnReload(abs, parsed.reload);
-      return result(parsed.posts.length || parsed.next ? 'ok' : 'end', { status: r.status, posts: parsed.posts, next: parsed.next, reload: parsed.reload, sub: parsed.sub, counts: parsed.counts });
+      // a route Reddit redirects (/r/all/ → /): the posts are the new route's, and the caller retargets its view
+      let moved = '';
+      if (isDoc && r.url) { const a = new URL(abs), b = new URL(r.url); if (b.origin === a.origin && routeKey(b.href) !== routeKey(a.href)) moved = b.pathname + b.search; }
+      if (isDoc && parsed.reload) learnReload(moved || abs, parsed.reload);
+      return result(parsed.posts.length || parsed.next ? 'ok' : 'end', { status: r.status, posts: parsed.posts, next: parsed.next, reload: parsed.reload, sub: parsed.sub, counts: parsed.counts, moved });
     });
   }
 

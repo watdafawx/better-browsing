@@ -5,7 +5,10 @@ Popular/All, user profiles, search) with a light UI of our own, and leaves every
 JavaScript, no framework, no runtime dependency, same shape as X Fast UI (`x/FAST-UI-PLAN.md`) and Pinterest Fast UI
 (`pinterest/FAST-UI-PLAN.md`). Global `RBE`, code in `src/content/fast/`.
 
-Status: M0 engine built (parser, model, feed source, write learner; `npm run test:reddit:api`), no UI yet. Off by default (`fastUi: false`); every milestone ships behind it. With Fast UI
+Status (2026-12-10): **M1 built** (Reddit 1.4.0): shell, Home (For you), subreddit and Popular feeds with sorts,
+cards, the image viewer and post viewer through `RBE.feedSource`, escape hatches, breaker, and the M2 writes (vote,
+save, hide with Undo, join) with rollback; `npm run test:reddit:api` + `npm run test:reddit:fast`. Tested live on
+r/elgato. Off by default (`fastUi: false`); every milestone ships behind it. With Fast UI
 off, today's tweak-in-place features (viewer, lightbox, video, theme, quick bar) keep working unchanged.
 
 Reddit is the cheapest of the three: the post viewer (`viewer.js`), the image viewer (`lightbox.js`), the thread
@@ -238,9 +241,8 @@ Learned, not guessed:
 3. Neither works (no template yet, both refused): the button becomes "Vote on Reddit" and the post opens natively.
 
 UI: optimistic (the arrow and score change at once), rolled back with a toast on failure; a per-action breaker;
-a refused write never fails a route (Pinterest's Save rule). Open question for M0: whether Reddit attaches a
-reCAPTCHA token to votes (`update-recaptcha`, `reputation-recaptcha` on the page); if it does, writes go through the
-classic API only and reCAPTCHA is never blocked on pages that write.
+a refused write never fails a route (Pinterest's Save rule). Answered in M0 (§11.1): the learned bodies carry
+no reCAPTCHA token, so template replay is the primary path; reCAPTCHA is still never blocked on pages that write.
 
 ### 3.5 Rate limits and request budget
 
@@ -358,13 +360,38 @@ Popup and settings panel get a "Fast UI (beta)" section. Theme/accent reuse the 
 
 ## 11. Open questions (answer in M0, read-only or by the user's own hand)
 
-1. The vote/save/join request Reddit sends (endpoint, body, headers) and whether it carries a reCAPTCHA token.
-2. The attribute that holds the user's current vote and saved state on `<shreddit-post>`.
+1. ~~Write requests~~: answered 2026-12-10 by the learner on the user's own clicks. All are `POST /svc/shreddit/graphql`,
+   headers `accept` + `content-type` only, JSON `{operation, variables, csrf_token}`, 200:
+   `UpdatePostVoteState {input:{postId, voteState: UP|DOWN|NONE}}`,
+   `UpdatePostSaveState {input:{postId, saveState: SAVED|NONE}}`,
+   `UpdatePostHideState {input:{postId, hideState: HIDDEN|NONE}}` (Reddit's page sends it after its undo window),
+   `UpdateSubredditSubscriptions {input:{inputs:[{subredditId, subscribeState: SUBSCRIBED|NONE}]}}` (leave = NONE).
+   No reCAPTCHA field in these bodies; Reddit sends `CreateCaptchaToken` separately at page load, so votes don't
+   depend on it. Programmatic `.click()` on Reddit's own Join/Hide controls sends nothing; only trusted clicks do.
+2. ~~Vote/saved state~~: `<shreddit-post vote-type="upvote|downvote">` (absent = none; `score` already includes the
+   vote); saved is `is-post-saved` on the post's `shreddit-post-overflow-menu` (on the comments page; in feeds the
+   menu is lazy, so saved state may be unknown there).
 3. Whether the home `load-after` partial is in the SSR HTML (needed for Zero-JS) or added by Reddit's JS.
 4. Whether `reload-url` is stable across sessions (it carries no session id today) and how long a learned one works.
 5. Which `www.redditstatic.com` paths are the app bundles (for the M3 rules) and whether CSS needs blocking.
 6. ~~Subreddit markup~~: confirmed the same shape (§0). Still open: where the joined-subs list sits in the left nav.
 7. The shape of user-profile and search pages (`/user/<u>/`, `/search/?q=`): same `shreddit-feed` + `load-after`?
+
+## 11b. Found while building M1 (live, 2026-12-10)
+
+- **Home is streamed**: the document's feed and header sit in `<template for="s_…">` chunks (nested) that Reddit's
+  script swaps in. `parse.html` unwraps `template[for]` before reading; a fetched Home without that has "no
+  shreddit-feed".
+- **`/r/all/` redirects to `/`** (r/All is gone): no All tab; a redirected document reports `moved` and the view takes
+  the route it landed on (`retarget`), learning the reload-url under the final route.
+- **A sub's learned reload-url is `community-more-posts/hot/?name=<sub>`** (24 posts, ~1 MB, no header), so the sub
+  header (id, counts, joined) is cached per sub (`localStorage['rbe-fast-subinfo']`, one shared object per sub).
+- **Reddit's CSS hides undefined custom elements** (`visibility: hidden` on `:not(:defined)` from a cross-origin
+  sheet), and `<rbe-fast>` is never defined: the host forces `visibility: visible`.
+- **`/svc/shreddit/events` blocked by DNR makes Reddit retry in a storm** (177 failures in 10 s, filling the resource
+  timing buffer); `main-world-api.js` answers it with a 204 instead, and the page then sends none.
+- Reddit's left nav partial (`common-left-nav`) is sometimes fetched but never inserted (Reddit-side, intermittent),
+  which reads as "missing buttons" on Reddit's own page.
 
 ## 12. Risks
 

@@ -110,6 +110,13 @@
           }
         }
       } catch { info = null; }
+      // Reddit's tracking beacons: the extension blocks them (DNR 3006) and Reddit then retries each one, ~180
+      // failed requests in 10 s on one subreddit load (2026-12-10). Answer them here instead: an empty 204 is a
+      // success to Reddit, so nothing retries and nothing leaves the page.
+      try {
+        const u = typeof input === 'string' ? input : input && input.url;
+        if (u && u.indexOf('/svc/shreddit/events') !== -1 && /^(https:\/\/www\.reddit\.com)?\/svc\/shreddit\/events(\?|$)/.test(String(u))) return Promise.resolve(new Response(null, { status: 204 }));
+      } catch {}
       const p = rawFetch.apply(this, arguments);
       if (info) { try { p.then(r => save(info, r.status), () => {}); } catch {} }
       return p;

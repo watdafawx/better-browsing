@@ -1,11 +1,12 @@
 // Offline test for the Reddit Fast UI engine, Milestone 0 (src/content/fast/model.js, parse.js, api.js and
 // src/main-world-api.js): loads dist/better-browsing-reddit.user.js into Chromium (or Firefox with BROWSER=firefox) and
-// answers every reddit.com request from the fixtures below, so it never touches live Reddit. The fixtures copy the
+// answers every reddit.com request from the fixtures (test/lib/reddit-fixtures.mjs), so it never touches live Reddit. The fixtures copy the
 // structure of www.reddit.com's feed markup as seen on 2026-12-10 (tags, attributes, slots, the load-after chain), with
 // made-up titles, users and subreddits. Run: npm run test:reddit:api
 import { chromium, firefox } from 'playwright';
 import path from 'path';
 import fs from 'fs';
+import { esc, attrs, post, mediaBox, IMG, GALLERY, VIDEO, EMBED, BADEMBED, TEXT, AD, partial, HOME_NEXT, HOME_NEXT2, HOME_RELOAD, SUB_RELOAD, SUB_NEXT, homeFeed, doc, HOME_DOC, HOME_P2, HOME_P3, RELOAD_P1, DRIFT, SUB_DOC, SUB_RELOAD_P, NOFEED_DOC, STREAM_DOC } from './lib/reddit-fixtures.mjs';
 
 const usFile = path.resolve(process.argv[2] || process.env.US_FILE || 'dist/better-browsing-reddit.user.js');
 if (!fs.existsSync(usFile)) { console.log('FAIL userscript built: ' + usFile + ' missing (npm run build)'); process.exit(1); }
@@ -13,89 +14,6 @@ const FF = process.env.BROWSER === 'firefox';
 const browser = await (FF ? firefox : chromium).launch();
 const ok = {}, r = {};
 const check = (name, cond, detail) => { ok[name] = !!cond; r[name] = detail; };
-
-// ---------- markup fixtures (shape of the live page) ----------
-const esc = s => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
-const attrs = o => Object.entries(o).map(([k, v]) => v === true ? k : `${k}="${esc(v)}"`).join(' ');
-const post = (id, type, extra = {}, inner = '') => `<shreddit-post ${attrs({
-  'data-ks-item': true, class: 'block relative cursor-pointer', permalink: `/r/testsub/comments/${id}/a_title/`, 'content-href': `https://www.reddit.com/r/testsub/comments/${id}/a_title/`,
-  'view-context': 'AggregateFeed', 'comment-count': '12', 'view-type': 'cardView', feedindex: '0', 'created-timestamp': '2026-12-06T16:56:07.391000+0000', domain: 'self.testsub',
-  id: 't3_' + id, 'post-title': 'Title of ' + id, 'post-type': type, score: '42', 'upvote-ratio': '0.95', 'subreddit-id': 't5_test1', 'subreddit-prefixed-name': 'r/testsub',
-  'author-id': 't2_auth1', author: 'some_author', icon: 'https://styles.redditmedia.com/t5_test1/icon.png', 'recommendation-source': 'user_to_post', 'subreddit-name': 'testsub',
-  'item-state': 'UNMODERATED', ...extra })}>
-  <a slot="full-post-link" href="/r/testsub/comments/${id}/a_title/"></a>
-  <shreddit-post-flair slot="post-flair"><span> Discussion </span></shreddit-post-flair>
-  ${inner}
-</shreddit-post>`;
-const mediaBox = (ar, inner) => `<div slot="post-media-container"><div><div></div><div style="
-    aspect-ratio: ${ar};
-    min-height: 220px;
-    max-height: 540px;
-  "><div>${inner}</div></div><div></div></div></div>`;
-const IMG = id => mediaBox(1, `<shreddit-media-lightbox-listener post-id="t3_${id}"><div>
-  <img alt="" loading="lazy" src="https://preview.redd.it/pic-${id}.jpeg?width=640" srcset="https://preview.redd.it/pic-${id}.jpeg?width=320 320w, https://preview.redd.it/pic-${id}.jpeg?width=640 640w" width="640" height="1209">
-  <img alt="r/testsub - pic" loading="lazy" src="https://preview.redd.it/pic-${id}.jpeg?width=640" srcset="https://preview.redd.it/pic-${id}.jpeg?width=640 640w" width="640" height="1209">
-  <image-observer></image-observer><div><zoomable-img><img alt="r/testsub - pic" loading="lazy" src="https://i.redd.it/full-${id}.jpeg"></zoomable-img></div></div></shreddit-media-lightbox-listener>`);
-const GALLERY = (id, blurred) => {
-  const car = `<shreddit-async-loader><gallery-carousel style="--gallery-initial-height: 540px" post-id="t3_${id}"><ul>
-    <li slot="page-1"><img src="https://preview.redd.it/g1-${id}.jpeg?width=1080" width="3024" height="4032" srcset="https://preview.redd.it/g1-${id}.jpeg?width=1080 1080w, https://preview.redd.it/g1-${id}.jpeg?width=2160 2160w" alt="" loading="eager"><figure><img src="https://preview.redd.it/g1-${id}.jpeg?width=1080" width="3024" height="4032"></figure></li>
-    <li slot="page-2"><img src="https://preview.redd.it/g2-${id}.jpeg?width=1080" width="1920" height="1080" srcset="https://preview.redd.it/g2-${id}.jpeg?width=1080 1080w" alt="" loading="eager"></li>
-  </ul></gallery-carousel></shreddit-async-loader>`;
-  const body = blurred
-    ? `<shreddit-blurred-container><div slot="blurred"><div style="max-height: 540px;"><a href="#"><img src="https://preview.redd.it/blur-${id}.jpeg?blur=40" alt="x" loading="lazy"></a></div></div><div slot="revealed">${car}</div></shreddit-blurred-container>`
-    : car;
-  return `<div slot="post-media-container"><div><div></div>${body}</div></div>`;
-};
-const VIDEO = id => mediaBox('1.7777777777777777', `<activate-feature><shreddit-async-loader><shreddit-player src="https://v.redd.it/vid${id}/HLSPlaylist.m3u8?f=hd" post-id="t3_${id}" poster="https://external-preview.redd.it/poster-${id}.jpeg" preview="https://v.redd.it/vid${id}/CMAF_96.mp4" caption-url="https://v.redd.it/vid${id}/en.vtt" player-type="in_feed_player">
-  <source src="https://v.redd.it/vid${id}/HLSPlaylist.m3u8"><img alt="media poster" loading="lazy" src="https://external-preview.redd.it/poster-${id}.jpeg" slot="poster"></shreddit-player></shreddit-async-loader></activate-feature>`);
-const EMBED = mediaBox('1.78', `<shreddit-async-loader><shreddit-embed providername="YouTube" html="${esc('<iframe width="356" height="200" src="https://www.youtube.com/embed/abc?feature=oembed" frameborder="0"></iframe>')}"></shreddit-embed></shreddit-async-loader>`);
-const BADEMBED = mediaBox('1.78', `<shreddit-embed providername="Evil" html="${esc('<iframe src="javascript:alert(1)"></iframe>')}"></shreddit-embed>`);
-const TEXT = (id, hostile) => `<shreddit-post-text-body slot="text-body" post-id="t3_${id}"><a href="/r/testsub/comments/${id}/a_title/" slot="text-body"><div><div class="md">
-  <p>Hello <strong>world</strong> <code>x</code></p>${hostile ? `<p><img src="https://evil.test/pwn.png" onerror="window.__pwned='img'"></p><script>window.__pwned='script'</script>` : ''}</div></div></a></shreddit-post-text-body>`;
-const AD = id => `<shreddit-ad-post class="promotedlink block relative" post-id="t3_${id}" ad-type="video" id="t3_${id}" permalink="/r/ads/comments/${id}/ad/" post-title="Buy this"></shreddit-ad-post>`;
-const partial = (src, slot = 'load-after') => `<faceplate-partial slot="${slot}" id="partial-more-posts-${Math.random().toString(36).slice(2, 7)}" loading="programmatic" src="${esc(src)}" method="GET"></faceplate-partial>`;
-
-const HOME_NEXT = '/svc/shreddit/feeds/interest-home-feed?after=dDNfMg%3D%3D&distance=8&adDistance=2&navigationSessionId=abcd-1234&ad_posts_served=1&cursor=dDNfMg%3D%3D&feed=for-you';
-const HOME_NEXT2 = '/svc/shreddit/feeds/interest-home-feed?after=dDNfMw%3D%3D&distance=11&adDistance=2&navigationSessionId=abcd-1234&ad_posts_served=1&cursor=dDNfMw%3D%3D&feed=for-you';
-const HOME_RELOAD = '/svc/shreddit/feeds/interest-home-feed?feed=for-you';
-const SUB_RELOAD = '/svc/shreddit/community-more-posts/hot/?name=testsub';
-const SUB_NEXT = '/svc/shreddit/community-more-posts/best/?after=dDNfOQ%3D%3D&t=DAY&name=testsub&ad_posts_served=1&navigationSessionId=s-1&feedLength=3&adDistance=2&distance=3';
-
-const homeFeed = [
-  post('aaa001', 'image', {}, IMG('aaa001')),
-  post('aaa002', 'gallery', { nsfw: true, 'subreddit-nsfw': true }, GALLERY('aaa002', true)),
-  AD('adv001'),
-  post('aaa003', 'video', {}, VIDEO('aaa003')),
-  post('aaa004', 'link', { domain: 'youtube.com', 'content-href': 'https://www.youtube.com/watch?v=abc' }, EMBED),
-  post('aaa005', 'text', { spoiler: true, 'is-subscribed': true }, TEXT('aaa005')),
-  post('aaa006', 'link', { domain: 'evil.test', 'content-href': 'https://evil.test/' }, BADEMBED),
-  post('aaa007', 'crosspost', {}, `<div slot="post-media-container">${post('nested1', 'image', {}, IMG('nested1'))}</div>`),
-  `<shreddit-post post-title="no id" permalink="/r/x/comments/zz/" post-type="text"></shreddit-post>`,
-  post('aaa008', 'multi_media', {}, TEXT('aaa008')),
-].join('\n');
-const doc = (title, body) => `<!DOCTYPE html><html lang="en-US"><head><meta charset="utf-8"><title>${title}</title>
-<script>window.__docScriptRan = (window.__docScriptRan || 0) + 1;</script></head><body><shreddit-app>${body}</shreddit-app>
-<script>
-  // Reddit's components: count upgrades so the test sees that parsed fragments never upgrade
-  window.__upgrades = 0;
-  customElements.define('shreddit-post', class extends HTMLElement { connectedCallback() { window.__upgrades++; } });
-</script></body></html>`;
-const HOME_DOC = doc('Reddit - home', `<reddit-header-large></reddit-header-large>
-  <shreddit-feed navigation-session-id="abcd-1234" reload-url="${HOME_RELOAD}" feed-filters-selector="#interest-feed-filters" bg-auto-refresh-time-threshold="1800">
-  ${homeFeed}
-  ${partial('/svc/shreddit/custom-feed-add-modal', '')}
-  ${partial(HOME_NEXT)}
-  </shreddit-feed>
-  <recent-posts><a href="/r/other/comments/rp1/x/">recent</a></recent-posts>`);
-// page 2 repeats aaa003 (dupe) and adds two; page 3 is the end (no posts, no load-after)
-const HOME_P2 = `${post('aaa003', 'video', {}, VIDEO('aaa003'))}${post('bbb001', 'image', {}, IMG('bbb001'))}${AD('adv002')}${post('bbb002', 'text', {}, TEXT('bbb002', true))}${partial(HOME_NEXT2)}`;
-const HOME_P3 = `<div class="end-of-feed"></div>`;
-const RELOAD_P1 = `${post('ccc001', 'image', {}, IMG('ccc001'))}${post('ccc002', 'text', {}, TEXT('ccc002'))}${partial(HOME_NEXT)}`;
-const DRIFT = `<shreddit-post data-post-id="t3_x1" title="renamed attrs"></shreddit-post><shreddit-post data-post-id="t3_x2"></shreddit-post>${partial(HOME_NEXT2)}`;
-const SUB_DOC = doc('r/testsub', `<shreddit-subreddit-header name="testsub" subreddit-id="t5_test1" display-name="Test Sub" prefixed-name="r/testsub" description="A test community" weekly-active-users="414429" weekly-contributions="3724" router-name="subreddit"></shreddit-subreddit-header>
-  <shreddit-feed navigation-session-id="s-1" reload-url="${SUB_RELOAD}">${post('ddd001', 'image', {}, IMG('ddd001'))}${post('ddd002', 'text', {}, TEXT('ddd002'))}${AD('adv003')}${partial(SUB_NEXT)}</shreddit-feed>`);
-const SUB_RELOAD_P = `${post('eee001', 'text', {}, TEXT('eee001'))}${partial(SUB_NEXT)}`;
-const NOFEED_DOC = doc('Something else', `<main><h1>Not a feed</h1></main>`);
 
 // ---------- fake backend ----------
 const reqs = [];
@@ -123,6 +41,7 @@ async function serve(route) {
     if (rel === '/svc/shreddit/drift') return html(DRIFT);
     if (rel === '/svc/shreddit/slow-a' || rel === '/svc/shreddit/slow-b') return html(HOME_P3);
     if (rel === '/r/nofeed/') return html(NOFEED_DOC);
+    if (rel === '/r/streamsub/') return html(STREAM_DOC);
     return html('not found', 404);
   } finally { state.inflight--; }
 }
@@ -214,6 +133,13 @@ try {
   i = mark();
   const home = await E(() => RBE.fast.api.first('/', {}));
   check('first(): the landed route itself costs 0 requests', since(i).length === 0 && home.ok && home.posts.length === 8, since(i));
+
+  // ---------- streamed documents and redirects ----------
+  i = mark();
+  const st = await E(() => RBE.fast.api.first('/r/streamsub/', { seen: new Set() }));
+  check('streamed document: the feed and header inside nested <template for> chunks are read', st.ok && st.posts.map(p => p.id).join() === 't3_fff001,t3_fff002' &&
+    st.sub && st.sub.name === 'streamsub' && st.sub.joined && since(i).length === 1, { kind: st.kind, why: st.why, ids: st.posts.map(p => p.id), sub: st.sub });
+  // (a redirect such as /r/all/ → / is not faked here: Playwright sends a fulfilled redirect's next request to the real host)
 
   // ---------- breaker ----------
   i = mark();

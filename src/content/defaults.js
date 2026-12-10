@@ -38,6 +38,10 @@ RBE.DEFAULTS = {
   embedLink: true,             // 🔗 button: copy a link that Discord shows as an embed
   embedHost: 'redditez.com',   // embed-fixer domain for that link (popup offers redditez.com, vxreddit.com, rxddit.com; rxddit was down in Nov 2026)
 
+  // Fast UI (beta): our own light feed pages instead of Reddit's (FAST-UI-PLAN.md)
+  fastUi: false,
+  fastUiRoutes: { home: true, sub: true },
+
   // Looks
   theme: 'default',
   accent: '',
@@ -73,6 +77,7 @@ RBE.mergeSettings = function (stored) {
   const d = RBE.DEFAULTS;
   const s = Object.assign({}, d, stored || {});
   s.presets = Object.assign({}, d.presets, (stored && stored.presets) || {});
+  s.fastUiRoutes = Object.assign({}, d.fastUiRoutes, (stored && stored.fastUiRoutes) || {});
   return s;
 };
 

@@ -92,7 +92,11 @@
     const s = RBE.settings;
     scope = scope || s.lightboxScope;
     let entries;
-    if (scope === 'feed' && !postData) {
+    if (scope === 'feed' && !postData && RBE.feedSource) {
+      // Fast UI: its own list, with the media already read from Reddit's markup (no request per post)
+      entries = RBE.feedSource.entries(postId);
+      if (!entries.some(e => e.id === postId)) entries = [{ id: postId }];
+    } else if (scope === 'feed' && !postData) {
       entries = collectFeed();
       if (!entries.some(e => e.id === postId)) {
         if (postEl) {
@@ -181,6 +185,12 @@
     async moreFeed() {
       if (this.scope !== 'feed') return false;
       const before = this.entries.length;
+      if (RBE.feedSource) {
+        if (!(await RBE.feedSource.more())) return false;
+        const have = new Set(this.entries.map(e => e.id));
+        RBE.feedSource.entries().forEach(f => { if (!have.has(f.id)) this.entries.push(f); });
+        return this.entries.length > before;
+      }
       window.scrollTo(0, document.documentElement.scrollHeight);   // make Reddit load more posts behind the overlay
       for (let i = 0; i < 12; i++) {
         await new Promise(r => setTimeout(r, 400));
@@ -213,7 +223,8 @@
       // moreFeed() scrolls the page behind the overlay to load posts; undo that.
       // Land on the post being viewed if it changed, else where the user was.
       const cur = this.entries[this.pi]?.el;
-      if (this.pi !== this.startPi && cur?.isConnected) cur.scrollIntoView({ block: 'center', behavior: 'instant' });
+      if (RBE.feedSource && this.scope === 'feed') { if (this.pi !== this.startPi) RBE.feedSource.reveal(this.entries[this.pi]?.id); else window.scrollTo({ top: this.savedScroll, behavior: 'instant' }); }
+      else if (this.pi !== this.startPi && cur?.isConnected) cur.scrollIntoView({ block: 'center', behavior: 'instant' });
       else window.scrollTo({ top: this.savedScroll, behavior: 'instant' });
       if (lb === this) lb = null;
     }
