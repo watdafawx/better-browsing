@@ -82,7 +82,7 @@
     if (url && /[?&]rbe=native(&|$)/.test(String(url))) return false;
     const ok = enabled() && !escaped && routeOn(r) && !broken[r.key] && Object.keys(broken).length < 2;
     if (!ok || r.key !== 'post') return ok;
-    return (RBE.settings.fastViewerMode || 'side') !== 'off' && owns(r.base);
+    return owns(r.base);
   }
 
   // A link to Reddit's own page for `url` (an "Open on Reddit" / "Open it normally"): ?rbe=native when Fast UI would

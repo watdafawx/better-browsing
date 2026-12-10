@@ -40,7 +40,6 @@ RBE.DEFAULTS = {
 
   // Fast UI (beta): our own light feed pages instead of Reddit's (FAST-UI-PLAN.md)
   fastUi: false,
-  fastViewerMode: 'side',      // Fast UI's own "open posts in": side | modal | lightbox | off (viewerMode is Reddit's pages)
   fastFullText: true,
   fastAutoplay: true,          // Fast UI: a video / GIF / RedGIFs card plays once it is mostly on screen (Video mode "off" wins)
   fastUiRoutes: { home: true, sub: true, user: true, search: true, post: true },
@@ -84,12 +83,16 @@ RBE.mergeSettings = function (stored) {
   return s;
 };
 
-// Where posts open: Fast UI has its own choice (side panel by default, so its comment vote/reply/delete is one click
-// away), Reddit's own pages keep viewerMode
+// Where posts open. Fast UI follows viewerMode, except "off" and "inline" (no Reddit page / no inline slot under it)
+// are the side panel, where its comment vote/reply/delete is. Reddit's own pages use viewerMode as it is.
+RBE.fastViewerMode = function () {
+  const m = (RBE.settings || {}).viewerMode;
+  return m === 'modal' || m === 'lightbox' ? m : 'side';
+};
 RBE.viewerMode = function () {
   const s = RBE.settings || {};
   const a = document.documentElement.getAttribute('data-rbe-fast');
-  return s.fastUi && a && a !== 'native' ? (s.fastViewerMode || 'side') : s.viewerMode;
+  return s.fastUi && a && a !== 'native' ? RBE.fastViewerMode() : s.viewerMode;
 };
 
 RBE.loadSettings = async function () {

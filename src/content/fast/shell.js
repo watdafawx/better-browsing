@@ -338,7 +338,7 @@
   // ---------- threads (M4) ----------
   // The drawer for a comments-page route; its history entry (viewer.js pushes one) carries the thread URL
   function openThread(r, adopt) {
-    const mode = RBE.settings.fastViewerMode || 'side';
+    const mode = RBE.fastViewerMode();
     pauseOurs();
     closeOverlays();
     RBE.openViewer(r.url, null, mode === 'inline' ? 'side' : mode, { adopt });
@@ -501,7 +501,7 @@
     if (!p) return;
     state.seen.add(p.id);
     select(p.id, false);
-    const mode = RBE.settings.fastViewerMode || 'side';
+    const mode = RBE.fastViewerMode();
     pauseOurs();
     if (p.kind === 'comment') {
       const url = context ? p.permalink.replace(/\?.*$/, '') : p.postPermalink;
@@ -510,8 +510,8 @@
       return;
     }
     if (mode === 'off') { loadNative(p.permalink, 'post'); return; }
-    if (mode === 'lightbox') { openLb(p, 0); return; }
-    RBE.openViewer(p.permalink, null, mode === 'inline' ? 'side' : mode);
+    if (mode === 'lightbox' && RBE.openLightbox && RBE.settings.lightbox !== false) { openLb(p, 0); return; }
+    RBE.openViewer(p.permalink, null, mode === 'lightbox' ? 'modal' : mode);
   }
   function openLb(p, index) {
     if (!RBE.openLightbox || RBE.settings.lightbox === false || p.kind === 'comment') { openPost(p); return; }

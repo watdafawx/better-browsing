@@ -139,7 +139,7 @@ const shadow = 'rbe-fast';
   reqs.length = 0;   // the main run counts its own requests from zero
 }
 
-const { ctx, page } = await newPage({ fastUi: true, viewerMode: 'lightbox', fastViewerMode: 'lightbox', fastAutoplay: false });
+const { ctx, page } = await newPage({ fastUi: true, viewerMode: 'lightbox', fastAutoplay: false });
 const E = (fn, arg) => page.evaluate(fn, arg);
 const card = id => page.locator(`${shadow} .card[data-id="t3_${id}"]`);
 const alive = () => E(() => window.__alive === 1);
