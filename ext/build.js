@@ -5,7 +5,7 @@
 // userscript/*.js, their manifest.base.json files and ext/. Per site it writes
 //   <site>/main.js     the manifest's `world: "MAIN"` files (no runMain, no nonce hack: the manifest does it)
 //   <site>/content.js  userscript/store.js, panel.js, claim.js, ext/prelude.js, the claim, the site's content
-//                      scripts in manifest order with `<ns>.api` after defaults.js, ext/bridge.js (+ bridge-x.js / bridge-pinterest.js
+//                      scripts in manifest order with `<ns>.api` after defaults.js, ext/bridge.js (+ bridge-x.js / bridge-pinterest.js / bridge-reddit.js
 //                      for X and Pinterest), popup/popup.js (the settings form) and the panel
 //   <site>/content.css the manifest's css
 //   reddit/hls.js      hls.js as a file of its own, injected on first video by the worker (`bb-load-hls`)
@@ -39,6 +39,7 @@ const copy = (from, rel) => { const full = path.join(OUT, rel); fs.mkdirSync(pat
 // it through Promise.resolve().then(), so an async loader fits and the lightbox/viewer warm-ups stay as they are.
 const EXT = {
   reddit: {
+    bridge: 'ext/bridge-reddit.js',
     // /media is not a page we run on (SITES.reddit.test has the same rule); the match pattern keeps the manifest in step
     exclude: ['https://*.reddit.com/media*'],
     skip: `location.pathname.startsWith('/media')`,

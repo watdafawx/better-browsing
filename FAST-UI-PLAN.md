@@ -5,11 +5,11 @@ Popular/All, user profiles, search) with a light UI of our own, and leaves every
 JavaScript, no framework, no runtime dependency, same shape as X Fast UI (`x/FAST-UI-PLAN.md`) and Pinterest Fast UI
 (`pinterest/FAST-UI-PLAN.md`). Global `RBE`, code in `src/content/fast/`.
 
-Status (2026-12-10): **M2 built** (Reddit 1.5.0): M1's shell, Home (For you), subreddit and Popular feeds with sorts,
+Status (2026-12-10): **M3 built** (Reddit 1.6.0, ext 0.8.0): M1's shell, Home (For you), subreddit and Popular feeds with sorts,
 cards, the image viewer and post viewer through `RBE.feedSource`, escape hatches, breaker and writes (vote, save, hide
 with Undo, join) with rollback; M2 adds user profiles (Overview / Posts / Comments, comment cards) and post search
 (top bar, sorts, time, in a sub), and keeps Reddit's router from loading every in-app route again in the hidden page
-(§11b). `npm run test:reddit:api` + `npm run test:reddit:fast`. Tested live on r/elgato. Off by default (`fastUi: false`); every milestone ships behind it. With Fast UI
+(§11b). M3 adds Zero-JS in the extension (§2.3): Reddit's app is blocked while Fast UI owns the page. `npm run test:reddit:api` + `npm run test:reddit:fast`. Tested live on r/elgato. Off by default (`fastUi: false`); every milestone ships behind it. With Fast UI
 off, today's tweak-in-place features (viewer, lightbox, video, theme, quick bar) keep working unchanged.
 
 Reddit is the cheapest of the three: the post viewer (`viewer.js`), the image viewer (`lightbox.js`), the thread
@@ -149,14 +149,37 @@ test could take as "in view".
 DNR session rules scoped like X's and Pinterest's (`excludedTabIds` for a tab that escaped), Reddit range
 **3010–3029** (3001–3005 are the always-on noise rules):
 
+Built (M3), captured on a logged-in r/elgato load (2026-12-10), all with initiator `reddit.com`:
+
 | id | condition | why |
 |---|---|---|
-| 3010+ | Reddit's app bundles on `www.redditstatic.com` (`resourceTypes: ['script']`) | the app: ~1.1 MB |
-| … | `||www.google.com/recaptcha/`, `||www.gstatic.com/recaptcha/` (initiator `reddit.com`) | 358 KB, only if §3.4 shows writes do not need a token |
-| … | `||matrix.redditspace.com/` | chat long-poll |
-| … | `||accounts.google.com/gsi/` (initiator `reddit.com`) | Google sign-in |
+| 3010 | `||www.redditstatic.com/js/concat` (`script`): the app, ~10 `concat?prefix=en-US/&chunks=…` module bundles | the app |
+| 3011 | `||accounts.google.com/gsi/` (`script`, `stylesheet`, `sub_frame`) | Google sign-in |
+| 3012 | `||www.google.com/recaptcha/` (`script`, `sub_frame`, `xmlhttprequest`) | reCAPTCHA enterprise.js, anchor, clr |
+| 3013 | `||www.gstatic.com/recaptcha/` (`script`) | reCAPTCHA release bundle (358 KB) |
 
-**Captured, not guessed**: M3 records a real logged-in page; no rule is committed for a URL nobody saw. Never
+reCAPTCHA is blocked after all: its token is only consumed by the app (`CreateCaptchaToken`), and a vote sent with
+rules 3010..3013 on was stored (checked live: the post came back `vote-type="upvote"` after a reload, then undone).
+`matrix.redditspace.com` was never requested on a captured load: no rule. The always-on 3004 already catches
+`/svc/events/preload-head`. A blocked load: www.reddit.com fetches 19 → 1, no custom element upgrades, no Google.
+
+How it runs (`ext/bridge-reddit.js`, `RBE.ext.blocking/setBlock/nativeLoad`; worker state `bb:block:reddit`):
+- **Auto-enable**: a load Fast UI owned with posts shown, rules off → on from the next load (global; it also drops
+  this tab's exclusion). No learn step is needed for reads (the landed document is parsed); writes still need a shape
+  learned on Reddit's own page, and the "Vote once on Reddit's own page (Alt+Shift+R)" toast says so.
+- **Leaving Fast UI** (`nativeLoad`): Native / Alt+Shift+R, a route handed back, `go()` to a page we do not own, a
+  popstate to one, viewer mode off, and any plain same-origin link click to a page we do not own unblock **this tab**
+  (`excludedTabIds`), wait for the worker's ack, and the worker loads the page. With rules on, toNative never just
+  flips the attribute (there is no app underneath).
+- **Safety net**: a load with rules on that Fast UI does not own (a comments page opened in a new tab, `/about/`,
+  `?rbe=native`) is caught at document_start (route check after the worker confirms) or DOMContentLoaded: `window.stop()`,
+  unblock this tab, one reload (`sessionStorage['rbe-fast-reloaded']`). That second document request is the price of
+  DNR having no document-URL condition (`webNavigation` would add a permission warning).
+- Fast UI turned off: the rules are dropped globally (and the page reloads if it was blocked).
+- Per-tab state: localStorage `rbe-ext-blocking` mirrors the global flag, sessionStorage `rbe-ext-tab-off` this
+  tab's exclusion, `<html data-rbe-ext-block>` this load.
+
+**Captured, not guessed**: M3 recorded a real logged-in page; no rule is committed for a URL nobody saw. Never
 blocked: the document, `i.redd.it`, `preview.redd.it`, `external-preview.redd.it`, `v.redd.it`, `styles.redditmedia.com`,
 `/svc/shreddit/feeds/*`, the JSON API, `/svc/shreddit/graphql` (writes).
 
@@ -372,9 +395,9 @@ Popup and settings panel get a "Fast UI (beta)" section. Theme/accent reuse the 
 2. ~~Vote/saved state~~: `<shreddit-post vote-type="upvote|downvote">` (absent = none; `score` already includes the
    vote); saved is `is-post-saved` on the post's `shreddit-post-overflow-menu` (on the comments page; in feeds the
    menu is lazy, so saved state may be unknown there).
-3. Whether the home `load-after` partial is in the SSR HTML (needed for Zero-JS) or added by Reddit's JS.
+3. ~~Home `load-after` in the SSR HTML~~: yes; paging works live with the app blocked.
 4. Whether `reload-url` is stable across sessions (it carries no session id today) and how long a learned one works.
-5. Which `www.redditstatic.com` paths are the app bundles (for the M3 rules) and whether CSS needs blocking.
+5. ~~App bundle paths~~: `www.redditstatic.com/js/concat?…` (§2.3). CSS is not blocked (small; Reddit's page is hidden anyway).
 6. ~~Subreddit markup~~: confirmed the same shape (§0). Still open: where the joined-subs list sits in the left nav.
 7. ~~Profiles and search~~ (2026-12-10): a profile is a `shreddit-feed` (no `reload-url`) of `shreddit-post` and
    `shreddit-profile-comment` (`comment-id`, `href` = the comment with `?context=3`, the thread in `h2 a`, body in

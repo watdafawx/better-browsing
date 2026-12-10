@@ -1,7 +1,7 @@
 /* Better Browsing MV3 background (Chrome service worker / Firefox event page). ext/build.js fills in the
    __BB_* tokens. Event-driven, no state in module variables that must survive: the worker can sleep at any time.
      1. DNR: a per-site table of rules that block a site's own JS while that site's Fast UI owns the page
-        (X 1001..1003, Pinterest 2001..2002; Reddit and Instagram are tweak-in-place and have none). The
+        (X 1001..1003, Pinterest 2001..2002, Reddit 3010..3013; Instagram is tweak-in-place and has none). The
         state per site lives in storage.local (`bb:block:<site>`); content scripts read and set it by message (bb-ext-get/set; xbb-*, pin-* aliases).
      2. `bb-load-hls`: injects reddit/hls.js into the asking tab on first Reddit video (scripting.executeScript).
      3. `bb-open-site-settings`: opens a site in a new tab and its settings panel once the page is ready.
@@ -48,7 +48,18 @@
         blockRule(2002, '||s.pinimg.com/webapp/', ['pinterest.com'], ['stylesheet'], excl)
       ]
     },
-    reddit: { ids: [], build: () => [] },
+    // Reddit Fast UI (Zero-JS, M3). Captured on a logged-in www.reddit.com page (2026-12-10): the app is the
+    // www.redditstatic.com/js/concat?chunks=… module bundles; Google sign-in and reCAPTCHA are only used by that app
+    // (writes carry no captcha token, FAST-UI-PLAN.md §11.1). Never blocked: documents, media, /svc/shreddit/*, graphql.
+    reddit: {
+      ids: [3010, 3011, 3012, 3013],
+      build: excl => [
+        blockRule(3010, '||www.redditstatic.com/js/concat', ['reddit.com'], ['script'], excl),
+        blockRule(3011, '||accounts.google.com/gsi/', ['reddit.com'], ['script', 'stylesheet', 'sub_frame'], excl),
+        blockRule(3012, '||www.google.com/recaptcha/', ['reddit.com'], ['script', 'sub_frame', 'xmlhttprequest'], excl),
+        blockRule(3013, '||www.gstatic.com/recaptcha/', ['reddit.com'], ['script'], excl)
+      ]
+    },
     instagram: { ids: [], build: () => [] }
   };
   // Always-on verified telemetry & ad endpoints for Reddit (3001..3006) and Instagram (4001..4002)
@@ -190,7 +201,7 @@
           const tabOnly = !msg.block && msg.scope !== 'global' && tabId != null && msg.reason !== 'need-learn';
           const next = await applyBlock(site, !!msg.block, { tabId, tabOnly });
           devLog('info', ['[' + site + ']', 'DNR block ->', next, tabOnly ? '(tab-only)' : '(global)', msg.reason || ''], { site, tab: tabId });
-          sendResponse({ ok: true, blocking: next });
+          sendResponse({ ok: true, blocking: next, globalBlocking: await getBlock(site) });
           if (msg.reload && tabId != null) {
             try { if (msg.url) await api.tabs.update(tabId, { url: msg.url }); else await api.tabs.reload(tabId); } catch {}
           }

@@ -135,14 +135,24 @@
   // A route Reddit changed under us: Reddit's own page takes it back for the session
   // Profiles and searches fail one at a time (a suspended or NSFW-gated user, a 404): that page alone goes to Reddit
   // (?rbe=native: this load only), the route stays ours.
+  // Reddit's own page for `url` (or this one): with the extension's Zero-JS rules on, this tab is unblocked first
+  // (ext/bridge-reddit.js) so Reddit's app loads with it
+  function loadNative(url, why) {
+    const z = RBE.ext && typeof RBE.ext.nativeLoad === 'function' ? RBE.ext : null;
+    if (z && z.nativeLoad(url, why)) return true;
+    if (url) location.assign(url); else location.reload();
+    return false;
+  }
+  const zeroJs = () => !!(RBE.ext && typeof RBE.ext.blocking === 'function' && RBE.ext.blocking());
+
   function giveBack(r, why) {
     const soft = r.key === 'user' || r.key === 'search';
     if (!soft) fast.fail(r.key, why);
     else console.warn('[RBE fast] showing Reddit’s own page for', r.url, '(' + why + ')');
     RBE.toast(soft ? 'Showing Reddit’s own page' : 'Reddit changed something; showing its own page');
-    if (r.url === landedUrl && (onLanded() || (soft && urlOf() === landedUrl))) { unmountForNative(); if (soft) fast.api.breaker.reset('feed'); return; }
-    if (soft) { const u = new URL(r.url, location.origin); u.searchParams.set('rbe', 'native'); location.assign(u.pathname + u.search); return; }
-    location.reload();
+    if (!zeroJs() && r.url === landedUrl && (onLanded() || (soft && urlOf() === landedUrl))) { unmountForNative(); if (soft) fast.api.breaker.reset('feed'); return; }
+    if (soft) { const u = new URL(r.url, location.origin); u.searchParams.set('rbe', 'native'); loadNative(u.pathname + u.search, 'give-back'); return; }
+    loadNative('', 'give-back');
   }
 
   // ---------- layout numbers ----------
@@ -273,7 +283,7 @@
   // ---------- navigation ----------
   function go(url, push = true) {
     const r = fast.routeOf(url);
-    if (!r || !fast.owns(url)) { location.assign(url); return; }
+    if (!r || !fast.owns(url)) { loadNative(url, 'not-owned'); return; }
     if (view) view.y = scrollY;
     closeOverlays();
     if (push) history.pushState({ rbe: 1 }, '', r.url);
@@ -295,7 +305,7 @@
     // a route we do not own: Reddit's router never saw this entry (main-world-api.js keeps navigate events from it
     // while we own the page), so it is a page load
     const a = document.documentElement.getAttribute('data-rbe-fast');
-    if (!r || !fast.owns()) { if ((st && st.rbe === 1) || (a && a !== 'native')) { e.stopImmediatePropagation(); location.reload(); } return; }
+    if (!r || !fast.owns()) { if ((st && st.rbe === 1) || (a && a !== 'native')) { e.stopImmediatePropagation(); loadNative('', 'popstate'); } return; }
     e.stopImmediatePropagation();
     if (view && view.url === r.url) return;
     go(r.url, false);
@@ -306,8 +316,8 @@
     pauseOurs();
     closeOverlays();
     fast.escape(true);
-    if (onLanded()) { unmountForNative(); return; }
-    location.reload();
+    if (!zeroJs() && onLanded()) { unmountForNative(); return; }
+    loadNative('', 'to-native');
   }
   function unmountForNative() {
     if (view) view.y = scrollY;
@@ -412,11 +422,11 @@
     pauseOurs();
     if (p.kind === 'comment') {
       const url = context ? p.permalink.replace(/\?.*$/, '') : p.postPermalink;
-      if (mode === 'off') { location.assign(context ? p.permalink : url); return; }
+      if (mode === 'off') { loadNative(context ? p.permalink : url, 'post'); return; }
       RBE.openViewer(url, null, mode === 'inline' ? 'side' : mode === 'lightbox' ? 'modal' : mode);
       return;
     }
-    if (mode === 'off') { location.assign(p.permalink); return; }
+    if (mode === 'off') { loadNative(p.permalink, 'post'); return; }
     if (mode === 'lightbox') { openLb(p, 0); return; }
     RBE.openViewer(p.permalink, null, mode === 'inline' ? 'side' : mode);
   }
