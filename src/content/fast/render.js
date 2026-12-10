@@ -56,13 +56,24 @@
     const w = ctx.colW - 28;
     return Math.round(r ? Math.min(w / r, ctx.cap) : ctx.cap);
   }
+  const fullText = () => RBE.settings.fastFullText !== false;
+  // the source page of a provider player (RedGIFs watch page, the YouTube video, the post's link): middle-click target
+  function embedOf(p) {
+    const m = p.media || {};
+    const e = p.url && RBE.embedFromUrl ? RBE.embedFromUrl(p.url) : null;
+    if (e && e.type === 'embed') return { src: e.src, url: e.url || p.url, site: e.site };
+    if (!m.embed || !m.embed.src) return null;
+    const ext = p.url && !/^\/|reddit\.com\//.test(p.url) && RBE.safeUrl(p.url, ['http:', 'https:']) ? p.url : '';
+    return { src: m.embed.src, url: ext || m.embed.src, site: m.embed.provider || p.domain };
+  }
   function estimate(p, ctx) {
     if (ctx.state.hidden.has(p.id)) return 56;
     if (p.kind === 'comment') return 70 + Math.min(9.2 * 21, Math.ceil(p.text.replace(/<[^>]+>/g, '').length / Math.max(20, (ctx.colW - 28) / 8)) * 21) + 40;
     const perLine = Math.max(20, Math.floor((ctx.colW - 28) / 9.5));
     const lines = Math.min(6, Math.ceil((p.title.length || 1) / perLine));
     const media = mediaH(p, ctx);
-    const text = !media && p.text ? 130 : 0;
+    const tl = p.text ? p.text.replace(/<[^>]+>/g, '').length : 0;
+    const text = !p.text || (media && !fullText()) ? 0 : fullText() ? 20 + Math.ceil(tl / Math.max(20, (ctx.colW - 28) / 7.5)) * 21 : 130;
     const link = !media && p.kind === 'link' ? 90 : 0;
     return 20 + 22 + lines * 23.4 + 10 + (media ? media + 10 : 0) + text + link + 42;
   }
@@ -85,7 +96,11 @@
     const H = mediaH(p, ctx);
     if (!H) return null;
     const m = p.media, s = RBE.settings, veil = blurred(p, s, ctx);
-    const box = h('div', { class: 'media' + (veil ? ' blur' : ''), 'data-act': 'media', style: { height: H + 'px' } });
+    const emb = !m.video && !first(p) ? embedOf(p) : null;
+    // a provider player is a link to its source until it plays: middle-click opens it in a new tab
+    const box = emb && !veil && RBE.safeUrl(emb.url, ['http:', 'https:'])
+      ? h('a', { class: 'media emb', href: emb.url, target: '_blank', rel: 'noopener noreferrer', 'data-act': 'play', title: (emb.site || 'Video') + ' — click to play, middle-click for a new tab', style: { height: H + 'px' } })
+      : h('div', { class: 'media' + (veil ? ' blur' : ''), 'data-act': 'media', style: { height: H + 'px' } });
     const w = ctx.colW - 28;
     const it = first(p);
     if (it) {
@@ -96,7 +111,7 @@
       box.append(img({ url: u }, w, 'bg'), img({ url: u }, w, 'fg'));
     }
     if (m.video || m.embed || p.kind === 'embed') {
-      box.append(h('button', { class: 'play', 'data-act': m.video ? 'play' : 'media', title: 'Play', 'aria-label': 'Play' }, '▶'));
+      box.append(h('span', { class: 'play', 'data-act': m.video || emb ? 'play' : 'media', title: 'Play', 'aria-label': 'Play', role: 'button' }, '▶'));
       if (!m.video) box.append(h('span', { class: 'prov' }, (m.embed && m.embed.provider) || p.domain || 'video'));
     }
     if (veil) box.append(h('div', { class: 'veil', 'data-act': 'reveal' }, h('span', null, veil + ' · click to show')));
@@ -114,6 +129,12 @@
       h('div', { style: { minWidth: '0' } }, h('div', { class: 'dom' }, host + ' ↗')));
   }
 
+  // a provider player's source (a playing iframe takes every click, middle-click too): a plain new-tab link
+  function srcPill(p) {
+    const e = p.kind !== 'comment' && hasBigMedia(p) && !(p.media && (p.media.video || first(p))) ? embedOf(p) : null;
+    if (!e || !RBE.safeUrl(e.url, ['http:', 'https:'])) return null;
+    return h('a', { class: 'pill srcout', href: e.url, target: '_blank', rel: 'noopener noreferrer', 'data-act': 'out', title: 'Open in a new tab' }, (e.site || 'Source') + ' ↗');
+  }
   function actions(p, ctx) {
     const st = ctx.state;
     const v = p.vote;
@@ -125,7 +146,8 @@
       h('a', { class: 'pill', href: p.permalink, 'data-act': 'open', title: 'Comments (O)' }, '💬 ', RBE.num(p.comments)),
       h('button', { class: 'pill' + (st.saved.has(p.id) ? ' on' : ''), 'data-act': 'save', title: 'Save (S)' }, st.saved.has(p.id) ? 'Saved' : 'Save'),
       h('button', { class: 'pill', 'data-act': 'hide', title: 'Hide (H)' }, 'Hide'),
-      RBE.settings.embedLink !== false ? h('button', { class: 'pill', 'data-act': 'discord', title: 'Copy link for Discord' }, '🔗 Discord') : null);
+      RBE.settings.embedLink !== false ? h('button', { class: 'pill', 'data-act': 'discord', title: 'Copy link for Discord' }, '🔗 Discord') : null,
+      srcPill(p));
   }
 
   // A profile comment: where it was said, the body, its score; the card opens the thread, Context the comment in it
@@ -169,8 +191,8 @@
       p.spoiler ? h('span', { class: 'tag spoil' }, 'Spoiler') : null);
     const big = media(p, ctx);
     let text = null;
-    if (!big && p.text) {
-      text = h('div', { class: 'tx' });
+    if (p.text && (!big || fullText())) {
+      text = h('div', { class: 'tx' + (fullText() ? ' full' : '') });
       text.innerHTML = RBE.sanitize(p.text);
     }
     return h('article', { class: 'card' + (ctx.state.seen.has(p.id) ? ' seen' : ''), 'data-id': p.id },
@@ -205,5 +227,5 @@
       over_18: p.nsfw, spoiler: p.spoiler, selftext_html: p.text || '', url: p.url, domain: p.domain };
   }
 
-  fast.render = { card, actions, mediaH, estimate, icon, ago, lbItems, lbData, subPath, userPath };
+  fast.render = { card, actions, mediaH, estimate, icon, ago, lbItems, lbData, subPath, userPath, embedOf };
 })();

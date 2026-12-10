@@ -459,9 +459,22 @@
     state.seen.add(p.id);
     RBE.openLightbox({ postId: p.id, index: index || 0, scope: 'feed' });
   }
+  // A provider player (RedGIFs, YouTube, …) in the card itself; its source stays one click away (new tab)
+  function playEmbed(box, p, emb) {
+    const src = RBE.safeFrameSrc(emb.src);
+    if (!src) { openLb(p, 0); return; }
+    pauseOurs();
+    let u = src;
+    try { const x = new URL(src); if (/youtube(-nocookie)?\.com$/.test(x.hostname)) { x.searchParams.set('autoplay', '1'); u = x.href; } } catch {}
+    const frame = h('iframe', { class: 'fg', src: u, title: emb.site || 'Embedded video', allow: 'autoplay; fullscreen; encrypted-media; picture-in-picture', allowfullscreen: true, referrerpolicy: 'no-referrer-when-downgrade' });
+    const holder = h('div', { class: 'media playing', style: { height: box.style.height } }, frame);
+    box.replaceWith(holder);
+  }
   function playInline(node, p) {
     const m = p.media && p.media.video;
     const box = node.querySelector('.media');
+    const emb = !m && box && R().embedOf(p);
+    if (emb && RBE.settings.videoMode !== 'off') { playEmbed(box, p, emb); return; }
     if (!m || !box || RBE.settings.videoMode === 'off') { openLb(p, 0); return; }
     pauseOurs();
     const v = h('video', { class: 'fg', poster: m.poster || null, controls: true, playsinline: true });
@@ -487,7 +500,7 @@
       return;
     }
     const act = el && el.getAttribute('data-act');
-    if (act === 'out' || (act === 'open' && mod)) return;          // the browser's own link handling
+    if (act === 'out' || ((act === 'open' || act === 'play') && mod && el.tagName === 'A')) return;          // the browser's own link handling
     if (!act && path.some(n => n.nodeType === 1 && inShadow(n) && n.tagName === 'A')) return;   // user links: a page load
     if (!act && !p) return;
     const sel2 = getSelection && String(getSelection());
