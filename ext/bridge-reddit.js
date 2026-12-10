@@ -50,7 +50,14 @@
     setBlock(false, { reload: true, url: href, reason: why || 'native' });
     return true;
   }
-  RBE.ext = Object.assign(RBE.ext || {}, { blocking: () => blocking, setBlock, nativeLoad });
+  // A Fast UI comment needs Reddit's reCAPTCHA: the worker lets it through for this tab (the app stays blocked)
+  let capOk = null;
+  function allowCaptcha() {
+    if (!blocking) return Promise.resolve(true);
+    if (!capOk) capOk = send({ type: 'bb-allow-captcha', site: 'reddit' }).then(r => { if (!r || !r.ok) capOk = null; return !!(r && r.ok); });
+    return capOk;
+  }
+  RBE.ext = Object.assign(RBE.ext || {}, { blocking: () => blocking, setBlock, nativeLoad, allowCaptcha });
 
   const fast = () => RBE.fast || {};
   const ownedNow = () => { const a = root.getAttribute('data-rbe-fast'); return !!a && a !== 'native'; };

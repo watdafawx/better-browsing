@@ -50,15 +50,20 @@
     },
     // Reddit Fast UI (Zero-JS, M3). Captured on a logged-in www.reddit.com page (2026-12-10): the app is the
     // www.redditstatic.com/js/concat?chunks=… module bundles; Google sign-in and reCAPTCHA are only used by that app
-    // (writes carry no captcha token, FAST-UI-PLAN.md §11.1). Never blocked: documents, media, /svc/shreddit/*, graphql.
+    // (votes, saves, joins carry no captcha token, FAST-UI-PLAN.md §11.1). A comment does: the first Fast UI reply in a
+    // tab asks `bb-allow-captcha`, which adds that tab to the reCAPTCHA rules' exclusions only (the app stays blocked).
+    // Never blocked: documents, media, /svc/shreddit/*, graphql.
     reddit: {
       ids: [3010, 3011, 3012, 3013],
-      build: excl => [
-        blockRule(3010, '||www.redditstatic.com/js/concat', ['reddit.com'], ['script'], excl),
-        blockRule(3011, '||accounts.google.com/gsi/', ['reddit.com'], ['script', 'stylesheet', 'sub_frame'], excl),
-        blockRule(3012, '||www.google.com/recaptcha/', ['reddit.com'], ['script', 'sub_frame', 'xmlhttprequest'], excl),
-        blockRule(3013, '||www.gstatic.com/recaptcha/', ['reddit.com'], ['script'], excl)
-      ]
+      build: (excl, cap) => {
+        const capExcl = [...new Set(excl.concat(cap || []))];
+        return [
+          blockRule(3010, '||www.redditstatic.com/js/concat', ['reddit.com'], ['script'], excl),
+          blockRule(3011, '||accounts.google.com/gsi/', ['reddit.com'], ['script', 'stylesheet', 'sub_frame'], excl),
+          blockRule(3012, '||www.google.com/recaptcha/', ['reddit.com'], ['script', 'sub_frame', 'xmlhttprequest'], capExcl),
+          blockRule(3013, '||www.gstatic.com/recaptcha/', ['reddit.com'], ['script'], capExcl)
+        ];
+      }
     },
     instagram: { ids: [], build: () => [] }
   };
@@ -98,11 +103,21 @@
     try { await sess.set({ [exclKey(site)]: clean }); } catch {}
     return clean;
   }
+  // tabs where a Fast UI comment needed reCAPTCHA (Reddit only): the reCAPTCHA rules skip them, nothing else does
+  const capKey = site => 'bb:cap:' + site;
+  async function getCap(site) {
+    try { const r = await sess.get(capKey(site)); return Array.isArray(r[capKey(site)]) ? r[capKey(site)] : []; } catch { return []; }
+  }
+  async function setCap(site, list) {
+    const clean = [...new Set(list.filter(n => typeof n === 'number' && n >= 0))];
+    try { await sess.set({ [capKey(site)]: clean }); } catch {}
+    return clean;
+  }
   async function syncRules(site, on, excl) {
     const d = DNR[site];
     if (!d || !d.ids.length) return false;
     const blocking = !!on;
-    const rules = blocking ? d.build(excl) : [];
+    const rules = blocking ? d.build(excl, await getCap(site)) : [];
     const dnr = api.declarativeNetRequest;
     try {
       if (dnr.updateSessionRules) {
@@ -144,8 +159,10 @@
     api.tabs.onRemoved.addListener(async closedId => {
       for (const site of Object.keys(DNR)) {
         if (!DNR[site].ids.length) continue;
+        const cap = await getCap(site);
+        if (cap.includes(closedId)) await setCap(site, cap.filter(id => id !== closedId));
         const excl = await getExcl(site);
-        if (!excl.includes(closedId)) continue;
+        if (!excl.includes(closedId)) { if (cap.includes(closedId)) await syncRules(site, await getBlock(site), excl); continue; }
         const next = await setExcl(site, excl.filter(id => id !== closedId));
         await syncRules(site, await getBlock(site), next);
       }
@@ -228,6 +245,18 @@
         return true;
       case 'bb-open-site-settings':
         openSiteSettings(msg.site).then(sendResponse, () => sendResponse({ ok: false }));
+        return true;
+      case 'bb-allow-captcha':
+        (async () => {
+          if (site !== 'reddit' || tabId == null) { sendResponse({ ok: false }); return; }
+          const cap = await getCap('reddit');
+          if (!cap.includes(tabId)) {
+            await setCap('reddit', [...cap, tabId]);
+            await syncRules('reddit', await getBlock('reddit'), await getExcl('reddit'));
+            devLog('info', ['[reddit]', 'reCAPTCHA allowed for a comment in this tab'], { site, tab: tabId });
+          }
+          sendResponse({ ok: true });
+        })();
         return true;
       case 'bb-pause-frames':
         if (tabId != null && api.tabs && api.tabs.sendMessage) {

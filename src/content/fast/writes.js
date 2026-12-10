@@ -4,6 +4,14 @@
      RBE.fast.writes.vote(postId, dir)        dir 1 | 0 | -1
      RBE.fast.writes.save(postId, on) / hide(postId, on) / join(subredditId, on)
        → Promise<{ ok, why }>; never throws. ok:false with why 'unlearned' when Reddit's page was never seen doing it.
+     RBE.fast.writes.cvote(commentId, dir) / cdelete(commentId)   comments (gql UpdateCommentVoteState / DeleteComment)
+     RBE.fast.writes.reply(postId, parentId|'', markdown, depth)  → Promise<{ ok, why, id, author, permalink }>
+       POST /svc/shreddit/t3_<post>/create-comment, form-encoded like Reddit's comment box in Markdown mode (seen
+       2026-12-10: parentId + commentDepth for a reply only, recaptchaToken, content, mode=markdown,
+       createCommentCujAttemptId, csrf_token; Accept text/vnd.reddit.partial+html, application/json). The answer is the
+       new <shreddit-comment thingId>. A learned 'create-comment' shape with a field we do not know refuses.
+       The reCAPTCHA token comes from Reddit's own site key and action through main-world-api.js; under Zero-JS the
+       worker first allows reCAPTCHA for this tab (RBE.ext.allowCaptcha)
      RBE.fast.writes.can(action)              a template exists and its breaker is closed
    The template's shape is filled field by field: '{id}' gets the target id, the state field the new state, csrf_token the
    readable csrf_token cookie (double submit, like Reddit's page). A template with any other blank refuses (a new required
@@ -17,7 +25,9 @@
     vote: { op: 'UpdatePostVoteState', field: 'voteState', state: v => (v === 1 ? 'UP' : v === -1 ? 'DOWN' : 'NONE') },
     save: { op: 'UpdatePostSaveState', field: 'saveState', state: v => (v ? 'SAVED' : 'NONE') },
     hide: { op: 'UpdatePostHideState', field: 'hideState', state: v => (v ? 'HIDDEN' : 'NONE') },
-    join: { op: 'UpdateSubredditSubscriptions', field: 'subscribeState', state: v => (v ? 'SUBSCRIBED' : 'NONE') }
+    join: { op: 'UpdateSubredditSubscriptions', field: 'subscribeState', state: v => (v ? 'SUBSCRIBED' : 'NONE') },
+    cvote: { op: 'UpdateCommentVoteState', field: 'voteState', state: v => (v === 1 ? 'UP' : v === -1 ? 'DOWN' : 'NONE'), kind: 't1' },
+    cdelete: { op: 'DeleteComment', field: '', state: () => '', kind: 't1' }
   };
   const fails = {};
   const dead = {};
@@ -45,7 +55,7 @@
       for (const k of Object.keys(shape)) { const v = fill(shape[k], ctx, k); if (v === undefined) return undefined; out[k] = v; }
       return out;
     }
-    if (key === ctx.field) return ctx.state;
+    if (ctx.field && key === ctx.field) return ctx.state;
     if (key === 'operation' || key === 'operationName') return shape === ctx.op ? shape : undefined;
     if (shape === '{id}') return ctx.id;
     if (shape === '{token}') return key === 'csrf_token' && ctx.csrf ? ctx.csrf : undefined;
@@ -53,9 +63,17 @@
     return shape;
   }
 
-  async function send(action, id, value) {
+  // One write at a time, like a person: two deletes sent in the same instant both answered ok and one did not stick
+  // (2026-12-10)
+  let chain = Promise.resolve();
+  function send(action, id, value) {
+    const p = chain.then(() => sendNow(action, id, value));
+    chain = p.catch(() => {});
+    return p;
+  }
+  async function sendNow(action, id, value) {
     const o = OPS[action];
-    if (!o || !/^t[35]_[a-z0-9]{1,16}$/i.test(String(id || ''))) return { ok: false, why: 'bad id' };
+    if (!o || !(o.kind === 't1' ? /^t1_[a-z0-9]{1,16}$/i : /^t[35]_[a-z0-9]{1,16}$/i).test(String(id || ''))) return { ok: false, why: 'bad id' };
     if (dead[action]) return { ok: false, why: 'stopped' };
     const t = template(action);
     if (!t) return { ok: false, why: 'unlearned' };
@@ -88,12 +106,94 @@
   }
   Object.keys(OPS).forEach(k => { fails[k] = 0; });
 
+  // ---------- comments ----------
+  const REPLY_KEYS = new Set(['parentId', 'commentDepth', 'recaptchaToken', 'content', 'mode', 'richTextMedia', 'createCommentCujAttemptId', 'csrf_token']);
+  const replyShape = () => { const t = fast.api && fast.api.writes()['create-comment']; return t && t.body && typeof t.body === 'object' ? t : null; };
+  // Reddit's reCAPTCHA site key, from the landed document (<reputation-recaptcha site-key>)
+  const siteKey = () => { const e = document.querySelector('reputation-recaptcha[site-key]'); const k = e && e.getAttribute('site-key'); return k && /^[\w-]{20,64}$/.test(k) ? k : ''; };
+  let seq = 0;
+  async function captcha() {
+    const key = siteKey();
+    if (!key) throw new Error('no reCAPTCHA key on this page');
+    if (RBE.ext && typeof RBE.ext.allowCaptcha === 'function') await RBE.ext.allowCaptcha();
+    const id = 'c' + Date.now() + '_' + (++seq);
+    return new Promise((res, rej) => {
+      const done = e => {
+        let d = null;
+        try { d = JSON.parse(typeof e.detail === 'string' ? e.detail : 'null'); } catch {}
+        if (!d || d.id !== id) return;
+        clearTimeout(t); document.removeEventListener('rbe-captcha-res', done);
+        if (d.token) res(d.token); else rej(new Error(d.error || 'reCAPTCHA failed'));
+      };
+      const t = setTimeout(() => { document.removeEventListener('rbe-captcha-res', done); rej(new Error('reCAPTCHA timed out')); }, 20000);
+      document.addEventListener('rbe-captcha-res', done);
+      document.dispatchEvent(new CustomEvent('rbe-captcha-req', { detail: JSON.stringify({ id, key, action: 'comment_submit' }) }));
+    });
+  }
+  const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => { const r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 3 | 8)).toString(16); }));
+  let replying = false;
+  async function reply(postId, parentId, text, depth) {
+    if (!/^t3_[a-z0-9]{1,16}$/i.test(String(postId || ''))) return { ok: false, why: 'bad id' };
+    if (parentId && !/^t1_[a-z0-9]{1,16}$/i.test(String(parentId))) return { ok: false, why: 'bad id' };
+    text = String(text || '').replace(/\r\n?/g, '\n').trim();
+    if (!text) return { ok: false, why: 'empty' };
+    if (text.length > 10000) return { ok: false, why: 'too long (10,000 max)' };
+    if (dead.reply) return { ok: false, why: 'stopped' };
+    if (replying) return { ok: false, why: 'busy' };
+    const learnedShape = replyShape();
+    if (learnedShape && Object.keys(learnedShape.body).some(k => !REPLY_KEYS.has(k))) return { ok: false, why: 'template changed' };
+    const token = csrf();
+    if (!token) return { ok: false, why: 'signed out' };
+    replying = true;
+    let why = '', out = null;
+    try {
+      const f = new URLSearchParams();
+      if (parentId) { f.set('parentId', parentId); f.set('commentDepth', String(Math.max(1, (depth | 0) + 1))); }
+      if (!learnedShape || 'recaptchaToken' in learnedShape.body) f.set('recaptchaToken', await captcha());
+      f.set('content', text);
+      f.set('mode', 'markdown');
+      f.set('createCommentCujAttemptId', uuid());
+      f.set('csrf_token', token);
+      const r = await pageFetch(location.origin + '/svc/shreddit/' + postId + '/create-comment', {
+        method: 'POST', credentials: 'include',
+        headers: { accept: 'text/vnd.reddit.partial+html, application/json', 'content-type': 'application/x-www-form-urlencoded' },
+        body: f.toString()
+      });
+      const body = await r.text().catch(() => '');
+      if (r.status === 429) why = 'rate limited';
+      else if (!r.ok) why = 'HTTP ' + r.status + (body && body.length < 300 ? ': ' + body.replace(/<[^>]+>/g, ' ').trim().slice(0, 120) : '');
+      else {
+        const doc = new DOMParser().parseFromString(body, 'text/html');
+        const c = doc.querySelector('shreddit-comment[thingid]');
+        const id = c && c.getAttribute('thingid');
+        // its rendered body (Reddit's own Markdown → HTML); the caller sanitizes it
+        const bodyEl = c && c.querySelector('[slot="comment"]');
+        if (id && /^t1_[a-z0-9]+$/i.test(id)) out = { id, author: c.getAttribute('author') || '', permalink: c.getAttribute('permalink') || '', html: bodyEl ? bodyEl.innerHTML : '' };
+        else {
+          let msg = '';
+          try { const j = JSON.parse(body); msg = (j && (j.error || j.message || (j.errors && j.errors[0] && (j.errors[0].message || j.errors[0])))) || ''; } catch {}
+          why = String(msg || doc.body.textContent.trim() || 'Reddit did not take it').slice(0, 140);
+        }
+      }
+    } catch (e) { why = String((e && e.message) || 'network').slice(0, 120); }
+    replying = false;
+    if (out) { fails.reply = 0; try { if (out.author) localStorage.setItem('rbe-me', out.author); } catch {} return Object.assign({ ok: true, why: '' }, out); }
+    if (why !== 'rate limited' && ++fails.reply >= 3) dead.reply = why || 'failed';
+    return { ok: false, why };
+  }
+  fails.reply = 0;
+
   fast.writes = {
     vote: (id, dir) => send('vote', id, dir === 1 ? 1 : dir === -1 ? -1 : 0),
     save: (id, on) => send('save', id, !!on),
     hide: (id, on) => send('hide', id, !!on),
     join: (id, on) => send('join', id, !!on),
-    can: action => !!template(action) && !dead[action],
+    cvote: (id, dir) => send('cvote', id, dir === 1 ? 1 : dir === -1 ? -1 : 0),
+    cdelete: id => send('cdelete', id, 0),
+    reply,
+    me: () => { try { return localStorage.getItem('rbe-me') || ''; } catch { return ''; } },
+    signedIn: () => !!csrf(),
+    can: action => action === 'reply' ? !dead.reply && !!csrf() : !!template(action) && !dead[action],
     _fill: fill
   };
 })();

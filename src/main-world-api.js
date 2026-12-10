@@ -15,7 +15,8 @@
   const MAX = 40;
   const WRITE_API = /^\/api\/(vote|save|unsave|hide|unhide|subscribe|del|report|marknsfw|unmarknsfw|spoiler|unspoiler)\/?$/;
   const SECRET = /csrf|token|captcha|modhash|^uh$|auth|session|password|secret/i;
-  const KEEP = /^(operation|operationName|id_kind|kind|dir|action|state|voteState|isSaved|isHidden|isSubscribed)$/;
+  const CREATE = /^\/svc\/shreddit\/t3_[a-z0-9]{1,16}\/create-comment$/i;
+  const KEEP = /^(mode|operation|operationName|id_kind|kind|dir|action|state|voteState|isSaved|isHidden|isSubscribed)$/;
 
   const rawFetch = window.fetch;
   window.__rbeRawFetch = rawFetch;
@@ -25,6 +26,8 @@
       const u = new URL(String(url), location.href);
       if (u.origin !== location.origin) return '';
       if (u.pathname === '/svc/shreddit/graphql' || WRITE_API.test(u.pathname)) return u.pathname;
+      // a comment or reply: /svc/shreddit/t3_<post>/create-comment, one shape for every post
+      if (CREATE.test(u.pathname)) return '/svc/shreddit/{post}/create-comment';
     } catch {}
     return '';
   }
@@ -66,7 +69,7 @@
     try {
       const b = bodyShape(info.body, info.type);
       const op = info.path === '/svc/shreddit/graphql' && b.body && typeof b.body === 'object' ? (b.body.operation || b.body.operationName || '') : '';
-      const key = op ? 'gql:' + op : info.path;
+      const key = op ? 'gql:' + op : info.path === '/svc/shreddit/{post}/create-comment' ? 'create-comment' : info.path;
       let all = {};
       try { all = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch {}
       const isNew = !all[key];
@@ -102,7 +105,7 @@
       try {
         const url = typeof input === 'string' ? input : input && input.url;
         const method = String((init && init.method) || (input && typeof input === 'object' && input.method) || 'GET').toUpperCase();
-        if (method === 'POST' && url && (url.indexOf('/svc/shreddit/graphql') !== -1 || url.indexOf('/api/') !== -1)) {
+        if (method === 'POST' && url && (url.indexOf('/svc/shreddit/graphql') !== -1 || url.indexOf('/api/') !== -1 || url.indexOf('/create-comment') !== -1)) {
           const path = pathOf(url);
           if (path) {
             const h = init && init.headers;
@@ -151,6 +154,61 @@
       return send.apply(this, arguments);
     };
   } catch {}
+})();
+
+/* Reddit Fast UI: a reCAPTCHA Enterprise token for a comment, the way Reddit's own comment box gets one
+   (grecaptcha.enterprise.execute(<site key>, { action: 'comment_submit' }), seen 2026-12-10): create-comment carries it.
+   The isolated world asks with CustomEvent('rbe-captcha-req', { detail: JSON { id, key, action } }) and gets
+   CustomEvent('rbe-captcha-res', { detail: JSON { id, token } | { id, error } }). Reddit's own SDK is used when its app
+   loaded it; otherwise (Zero-JS blocks the app, the worker has allowed reCAPTCHA for this tab first) Reddit's script
+   tag is added again with the page's nonce (the CSP is nonce + strict-dynamic). Only ever runs on a user's submit. */
+(() => {
+  if (window.__rbeCaptcha) return;
+  window.__rbeCaptcha = true;
+  let loading = null;
+  // enterprise.js defines ready() at once and execute() only when its second script (gstatic recaptcha__*.js) has run:
+  // wait on ready(), never on the script's load event alone
+  const ent = () => window.grecaptcha && window.grecaptcha.enterprise;
+  const canWait = () => !!(ent() && typeof ent().ready === 'function');
+  const ready = () => new Promise((res, rej) => {
+    const t = setTimeout(() => rej(new Error('reCAPTCHA timed out')), 12000);
+    try { ent().ready(() => { clearTimeout(t); if (typeof ent().execute === 'function') res(ent()); else rej(new Error('reCAPTCHA did not start')); }); }
+    catch (e) { clearTimeout(t); rej(e); }
+  });
+  // Reddit's own tag (its app added it) or ours: poll until ready() exists
+  const until = ms => new Promise((res, rej) => {
+    const end = Date.now() + ms;
+    (function tick() { if (canWait()) res(); else if (Date.now() > end) rej(new Error('reCAPTCHA did not load')); else setTimeout(tick, 150); })();
+  });
+  function inject(key) {
+    const s = document.createElement('script');
+    const n = [...document.querySelectorAll('script')].find(x => x.nonce);
+    if (n) s.nonce = n.nonce;
+    s.async = true;
+    s.setAttribute('data-rbe', '');
+    s.src = 'https://www.google.com/recaptcha/enterprise.js?render=' + encodeURIComponent(key);
+    (document.head || document.documentElement).append(s);
+    return until(12000);
+  }
+  function load(key) {
+    if (canWait()) return ready();
+    if (!loading) {
+      // Reddit's own tag (its app added it, it may still be loading) first; ours if that never starts
+      const theirs = document.querySelector('script[src*="/recaptcha/enterprise.js"]:not([data-rbe])');
+      loading = (theirs ? until(6000).catch(() => inject(key)) : inject(key)).catch(e => { loading = null; throw e; });
+    }
+    return loading.then(ready);
+  }
+  document.addEventListener('rbe-captcha-req', e => {
+    let d = null;
+    try { d = JSON.parse(typeof e.detail === 'string' ? e.detail : 'null'); } catch {}
+    if (!d || typeof d.id !== 'string') return;
+    const reply = o => document.dispatchEvent(new CustomEvent('rbe-captcha-res', { detail: JSON.stringify(Object.assign({ id: d.id }, o)) }));
+    if (!/^[\w-]{20,64}$/.test(String(d.key)) || !/^\w{1,40}$/.test(String(d.action))) { reply({ error: 'bad request' }); return; }
+    load(d.key).then(g => g.execute(d.key, { action: d.action }))
+      .then(t => reply(typeof t === 'string' && t ? { token: t } : { error: 'no token' }),
+        err => reply({ error: String((err && err.message) || err || 'failed').slice(0, 120) }));
+  });
 })();
 
 /* Reddit Fast UI: Reddit's router is a Navigation API `navigate` listener. Fast UI's own history entries

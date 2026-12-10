@@ -273,3 +273,25 @@ shreddit-post.rbe-lb-current { outline: 2px dashed var(--rbe-accent, var(--color
 .rbe-lb-who-user { display: flex; align-items: center; gap: 5px; font-size: 12px; margin-top: 2px; }
 .rbe-lb-who-user a { color: #aaa !important; text-decoration: none; }
 .rbe-lb-who a:hover { text-decoration: underline; }
+
+/* ---------- comment writing (viewer.js: vote, reply, delete) ---------- */
+.rbe-c-foot.w { opacity: .6; align-items: center; }
+.rbe-c-foot.w.voted, .rbe-c-main:hover > .rbe-c-foot.w, .rbe-c-foot.w:focus-within { opacity: 1; }
+.rbe-cvote { display: inline-flex; gap: 2px; }
+.rbe-cv { all: unset; cursor: pointer; width: 22px; height: 20px; display: inline-grid; place-items: center; border-radius: 4px; color: var(--b-weak); font-size: 11px; }
+.rbe-cv:hover { background: var(--b-hover); color: var(--b-text); }
+.rbe-cv:focus-visible { outline: 2px solid var(--b-accent); }
+.rbe-cv.up.on { color: #ff4500; }
+.rbe-cv.down.on { color: #7193ff; }
+.rbe-cbox { margin: 6px 0 8px; display: flex; flex-direction: column; gap: 6px; }
+.rbe-cbox.top { margin: 0 0 12px; }
+.rbe-cbox-ta { width: 100%; min-height: 64px; resize: vertical; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--b-border); background: var(--b-card); color: var(--b-text); font: 14px/1.45 inherit; font-family: inherit; }
+.rbe-cbox-ta:focus { outline: none; border-color: var(--b-accent); }
+.rbe-cbox.top:not(:focus-within) .rbe-cbox-ta:placeholder-shown { min-height: 38px; height: 38px; resize: none; }
+.rbe-cbox.top:not(:focus-within):has(.rbe-cbox-ta:placeholder-shown) .rbe-cbox-bar { display: none; }
+.rbe-cbox-bar { display: flex; align-items: center; gap: 12px; font-size: 12px; }
+.rbe-cbox-msg { color: #e0245e; }
+.rbe-cbox-post { all: unset; cursor: pointer; padding: 5px 14px; border-radius: 999px; background: var(--b-accent); color: #fff; font-size: 12px; font-weight: 700; }
+.rbe-cbox-post:disabled { opacity: .6; cursor: default; }
+.rbe-c-new > .rbe-c-main { animation: rbe-c-new 1.6s ease-out; border-radius: 6px; }
+@keyframes rbe-c-new { from { background: color-mix(in srgb, var(--b-accent) 18%, transparent); } to { background: transparent; } }

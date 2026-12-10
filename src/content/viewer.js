@@ -169,6 +169,8 @@
   function renderComment(c, ctx) {
     const kids = h('div', { class: 'rbe-c-kids' });
     const isOp = c.author === ctx.post.author;
+    const score = h('span', { class: 'rbe-c-score' }, c.score_hidden ? '[score hidden]' : RBE.num(c.score) + ' pts');
+    const foot = commentFoot(c, ctx, score, kids);
     const node = h('div', { class: 'rbe-c', 'data-id': c.name },
       h('div', { class: 'rbe-c-line', title: 'Collapse', onclick: () => toggle() }),
       h('div', { class: 'rbe-c-main' },
@@ -178,14 +180,12 @@
           isOp ? h('span', { class: 'rbe-tag op' }, 'OP') : null,
           c.distinguished === 'moderator' ? h('span', { class: 'rbe-tag mod' }, 'MOD') : null,
           c.author_flair_text ? h('span', { class: 'rbe-flair small' }, c.author_flair_text) : null,
-          h('span', { class: 'rbe-muted' }, ' · ', c.score_hidden ? '[score hidden]' : RBE.num(c.score) + ' pts', ' · ',
+          h('span', { class: 'rbe-muted' }, ' · ', score, ' · ',
             h('span', { title: new Date(c.created_utc * 1000).toLocaleString() }, RBE.ago(c.created_utc)), c.edited ? ' · edited' : ''),
           c.stickied ? h('span', { class: 'rbe-tag mod' }, 'Pinned') : null,
           h('span', { class: 'rbe-c-count rbe-muted' })),
         h('div', { class: 'md rbe-c-body', html: RBE.sanitize(c.body_html) }),
-        h('div', { class: 'rbe-c-foot' },
-          h('a', { href: 'https://www.reddit.com' + c.permalink, target: '_blank', rel: 'noopener' }, 'Reply on Reddit ↗'),
-          h('button', { class: 'rbe-linkbtn', onclick: () => ctx.viewer && ctx.viewer.push(c.permalink) }, 'Focus thread')),
+        foot,
         kids));
     if (RBE.settings.revealSpoilers) node.querySelectorAll('.md-spoiler-text').forEach(x => x.classList.add('revealed'));
     node.querySelectorAll('.rbe-inline-img').forEach(img => img.addEventListener('click', e => {
@@ -202,6 +202,125 @@
     if (c.replies && c.replies.data) renderComments(c.replies.data.children, ctx, kids);
     if (RBE.settings.collapseAutoMod && c.author === 'AutoModerator') toggle();
     return node;
+  }
+
+  // ---------- writing: vote, reply, delete (Fast UI's learned requests, fast/writes.js) ----------
+  const W = () => (RBE.fast && RBE.fast.writes && RBE.fast.writes.signedIn() ? RBE.fast.writes : null);
+  const likesOf = c => (c.likes === true ? 1 : c.likes === false ? -1 : 0);
+  const WHY = {
+    unlearned: 'Vote on any comment once on Reddit\u2019s own page (Alt+Shift+R) so Fast UI learns how',
+    'signed out': 'Sign in to Reddit first',
+    'template changed': 'Reddit changed how this works: use Reddit\u2019s page (\u2197)',
+    stopped: 'Stopped after repeated failures: use Reddit\u2019s page (\u2197)',
+    busy: 'Still posting the last one'
+  };
+  const whyText = why => WHY[why] || ('Reddit said: ' + (why || 'failed'));
+  function forget() { threads.clear(); }
+  // A comment we just wrote, shaped like Reddit's .json so renderComment draws it
+  function ownComment(res, text, parentDepth, ctx) {
+    const esc = t => t.replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]);
+    const html = res.html || text.split(/\n{2,}/).map(p => '<p>' + esc(p).replace(/\n/g, '<br>') + '</p>').join('');
+    return {
+      name: res.id, id: res.id.slice(3), author: res.author || W()?.me() || 'you', body_html: html, score: 1, likes: true,
+      created_utc: Date.now() / 1000, permalink: res.permalink || ctx.post.permalink + res.id.slice(3) + '/',
+      depth: parentDepth + 1, replies: '', _own: true
+    };
+  }
+  // A Markdown box: Ctrl/⌘+Enter posts, Esc cancels. onPost(text) → Promise<{ ok, why }>
+  function composer(placeholder, onPost, onCancel) {
+    const ta = h('textarea', { class: 'rbe-cbox-ta', placeholder, rows: 3, maxlength: 10000 });
+    const msg = h('span', { class: 'rbe-cbox-msg' });
+    const post = h('button', { class: 'rbe-cbox-post', type: 'button' }, 'Comment');
+    const box = h('div', { class: 'rbe-cbox' }, ta,
+      h('div', { class: 'rbe-cbox-bar' }, msg, h('span', { class: 'rbe-grow' }),
+        onCancel ? h('button', { class: 'rbe-linkbtn', type: 'button', onclick: () => onCancel() }, 'Cancel') : null, post));
+    async function go() {
+      const text = ta.value.trim();
+      if (!text || post.disabled) return;
+      post.disabled = true; ta.readOnly = true; post.textContent = 'Posting\u2026'; msg.textContent = '';
+      const r = await onPost(text);
+      post.disabled = false; ta.readOnly = false; post.textContent = 'Comment';
+      if (r && r.ok) { ta.value = ''; return; }
+      msg.textContent = whyText(r && r.why);
+    }
+    post.addEventListener('click', go);
+    ta.addEventListener('keydown', e => {
+      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); go(); }
+      else if (e.key === 'Escape' && onCancel) { e.preventDefault(); e.stopPropagation(); onCancel(); }
+    });
+    box.focusIn = () => ta.focus({ preventScroll: false });
+    return box;
+  }
+  function commentFoot(c, ctx, scoreEl, kids) {
+    const w = W();
+    const out = h('a', { href: nativeHref('https://www.reddit.com' + c.permalink), target: '_blank', rel: 'noopener', title: 'This comment on Reddit' }, w ? '\u2197' : 'Reply on Reddit \u2197');
+    const focus = h('button', { class: 'rbe-linkbtn', onclick: () => ctx.viewer && ctx.viewer.push(c.permalink) }, 'Focus thread');
+    if (!w || !/^t1_/.test(c.name || '')) return h('div', { class: 'rbe-c-foot' }, out, focus);
+    const up = h('button', { class: 'rbe-cv up', type: 'button', title: 'Upvote', 'aria-label': 'Upvote' }, '\u25B2');
+    const down = h('button', { class: 'rbe-cv down', type: 'button', title: 'Downvote', 'aria-label': 'Downvote' }, '\u25BC');
+    const paint = () => {
+      const v = likesOf(c);
+      up.classList.toggle('on', v === 1); down.classList.toggle('on', v === -1);
+      up.setAttribute('aria-pressed', String(v === 1)); down.setAttribute('aria-pressed', String(v === -1));
+      if (!c.score_hidden) scoreEl.textContent = RBE.num(c.score) + ' pts';
+      foot.classList.toggle('voted', v !== 0);
+    };
+    let voting = false;
+    async function vote(dir) {
+      if (voting) return;
+      const was = likesOf(c), next = was === dir ? 0 : dir, oldScore = c.score;
+      c.likes = next === 1 ? true : next === -1 ? false : null; c.score = oldScore - was + next; paint();
+      voting = true;
+      const r = await w.cvote(c.name, next);
+      voting = false;
+      if (r.ok) { forget(); return; }
+      c.likes = was === 1 ? true : was === -1 ? false : null; c.score = oldScore; paint();
+      RBE.toast(whyText(r.why));
+    }
+    up.addEventListener('click', e => { e.stopPropagation(); vote(1); });
+    down.addEventListener('click', e => { e.stopPropagation(); vote(-1); });
+    let box = null;
+    const reply = h('button', { class: 'rbe-linkbtn', type: 'button', title: 'Reply (Markdown)' }, 'Reply');
+    reply.addEventListener('click', () => {
+      if (box) { box.focusIn(); return; }
+      const close = () => { if (box) { box.remove(); box = null; } };
+      box = composer('Reply to u/' + c.author + ' (Markdown, Ctrl+Enter to post)', async text => {
+        const r = await w.reply(ctx.post.name, c.name, text, c.depth | 0);
+        if (r.ok) {
+          forget(); close();
+          const el = renderComment(ownComment(r, text, c.depth | 0, ctx), ctx);
+          kids.prepend(el);
+          el.classList.add('rbe-c-new');
+        }
+        return r;
+      }, close);
+      foot.after(box);
+      box.focusIn();
+    });
+    const mine = c._own || (c.author && c.author === w.me());
+    let del = null;
+    if (mine && c.author !== '[deleted]') {
+      let armed = 0;
+      del = h('button', { class: 'rbe-linkbtn', type: 'button', title: 'Delete your comment' }, 'Delete');
+      del.addEventListener('click', async () => {
+        if (!armed) { armed = setTimeout(() => { armed = 0; del.textContent = 'Delete'; }, 4000); del.textContent = 'Delete? Click again'; return; }
+        clearTimeout(armed); armed = 0;
+        if (!w.can('cdelete')) { RBE.toast('Delete one comment on Reddit\u2019s own page once (Alt+Shift+R) so Fast UI learns how'); del.textContent = 'Delete'; return; }
+        del.disabled = true; del.textContent = 'Deleting\u2026';
+        const r = await w.cdelete(c.name);
+        if (!r.ok) { del.disabled = false; del.textContent = 'Delete'; RBE.toast(whyText(r.why)); return; }
+        forget();
+        const node = foot.closest('.rbe-c');
+        const body = node && node.querySelector(':scope > .rbe-c-main > .rbe-c-body');
+        if (body) body.replaceChildren(h('p', { class: 'rbe-muted' }, '[deleted]'));
+        const a = node && node.querySelector(':scope > .rbe-c-main > .rbe-c-head .rbe-author');
+        if (a) a.textContent = '[deleted]';
+        foot.replaceChildren(focus);
+      });
+    }
+    const foot = h('div', { class: 'rbe-c-foot w' }, h('span', { class: 'rbe-cvote' }, up, down), reply, focus, del, out);
+    paint();
+    return foot;
   }
 
   function renderMore(m, ctx) {
@@ -246,7 +365,21 @@
       : null;
     renderComments(data.comments, ctx, list);
     if (!list.children.length) list.append(h('div', { class: 'rbe-muted rbe-empty' }, 'No comments yet.'));
-    return h('section', null, head, focus, list);
+    // a top-level comment (signed in, the post open for comments)
+    const w = W();
+    const top = w && !data.post.locked && !data.post.archived ? composer('Add a comment (Markdown, Ctrl+Enter to post)', async text => {
+      const r = await w.reply(data.post.name, '', text, -1);
+      if (r.ok) {
+        forget();
+        const empty = list.querySelector(':scope > .rbe-empty'); if (empty) empty.remove();
+        const el = renderComment(ownComment(r, text, -1, ctx), ctx);
+        list.prepend(el);
+        el.classList.add('rbe-c-new');
+      }
+      return r;
+    }) : null;
+    if (top) top.classList.add('top');
+    return h('section', null, head, top, focus, list);
   }
 
   // ---------- keep the feed still when the viewer closes ----------
