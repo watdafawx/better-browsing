@@ -210,8 +210,9 @@
       if (!link) return;
       this.close();
       // in lightbox post mode, comments open in the modal (otherwise we'd reopen the lightbox)
-      const mode = RBE.settings.viewerMode === 'lightbox' ? 'modal' : undefined;
-      if (RBE.openViewer && RBE.settings.viewerMode !== 'off') RBE.openViewer(link, e.el, mode);
+      const vm = RBE.viewerMode();
+      const mode = vm === 'lightbox' ? 'modal' : vm === 'inline' ? 'side' : vm;
+      if (RBE.openViewer && vm !== 'off') RBE.openViewer(link, e.el, mode);
       else location.href = link;
     }
     close() {

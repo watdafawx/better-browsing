@@ -33,7 +33,7 @@
   // One prefetch in flight at a time to stay well clear of Reddit's rate limit.
   let prefetching = false, hoverTimer = 0, hoverKey = '';
   function prefetch(permalink) {
-    const m = RBE.settings.viewerMode;
+    const m = RBE.viewerMode();
     if (!permalink || m === 'off' || m === 'lightbox' || !RBE.isCommentsUrl(permalink)) return;
     const url = jsonUrl(permalink, RBE.settings.commentSort);
     const hit = threads.get(url);
@@ -581,7 +581,7 @@
   }
 
   RBE.openViewer = function (permalink, postEl, mode, opts) {
-    mode = mode || RBE.settings.viewerMode;
+    mode = mode || RBE.viewerMode();
     if (mode === 'lightbox') {
       // feed posts open in the lightbox; anything else (search results, links in comments) uses the modal
       if (postEl && postEl.tagName === 'SHREDDIT-POST' && RBE.openLightbox) {

@@ -30,7 +30,7 @@
       }
     }
 
-    if (s.viewerMode === 'off') return;
+    if (RBE.viewerMode() === 'off') return;
 
     // 2) Links to posts / comments anywhere → viewer
     const a = path.find(n => n.tagName === 'A' && n.getAttribute && n.getAttribute('href'));
