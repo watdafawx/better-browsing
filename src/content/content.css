@@ -38,6 +38,7 @@ html[data-rbe-fast]:not([data-rbe-fast="native"]) body > rbe-fast { visibility: 
 .rbe-btn[hidden] { display: none; }
 .rbe-linkbtn { all: unset; cursor: pointer; color: var(--b-weak); font-size: 12px; font-weight: 600; }
 .rbe-linkbtn:hover { color: var(--b-text); text-decoration: underline; }
+.rbe-c-foot .rbe-linkbtn.on { color: var(--b-accent, #ff4500); }
 .rbe-select { background: var(--b-card); color: var(--b-text); border: 1px solid var(--b-border); border-radius: 8px; padding: 3px 6px; font: inherit; font-size: 13px; }
 .rbe-muted { color: var(--b-weak); }
 .rbe-grow { flex: 1; }

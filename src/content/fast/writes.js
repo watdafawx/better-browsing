@@ -4,7 +4,13 @@
      RBE.fast.writes.vote(postId, dir)        dir 1 | 0 | -1
      RBE.fast.writes.save(postId, on) / hide(postId, on) / join(subredditId, on)
        → Promise<{ ok, why }>; never throws. ok:false with why 'unlearned' when Reddit's page was never seen doing it.
-     RBE.fast.writes.cvote(commentId, dir) / cdelete(commentId)   comments (gql UpdateCommentVoteState / DeleteComment)
+     RBE.fast.writes.cvote(commentId, dir) / cdelete(commentId) / csave(commentId, on)   comments (gql
+       UpdateCommentVoteState / DeleteComment / UpdateCommentSaveState)
+     RBE.fast.writes.edit(commentId, markdown)  → Promise<{ ok, why }>; gql UpdateComment as Reddit's editor sends it in
+       Markdown mode (seen 2026-12-10: variables.input = { commentId, content: { markdown } }, no reCAPTCHA). A learned
+       UpdateComment shape with other input keys refuses ('template changed').
+     RBE.fast.writes.commentHtml(commentId, sub)  → Promise<html | ''>: the comment partial Reddit's page reads after an
+       edit (GET /svc/shreddit/comment/<id>?depth=0&subredditName=<sub>), its rendered body; the caller sanitizes it
      RBE.fast.writes.reply(postId, parentId|'', markdown, depth)  → Promise<{ ok, why, id, author, permalink }>
        POST /svc/shreddit/t3_<post>/create-comment, form-encoded like Reddit's comment box in Markdown mode (seen
        2026-12-10: parentId + commentDepth for a reply only, recaptchaToken, content, mode=markdown,
@@ -27,7 +33,8 @@
     hide: { op: 'UpdatePostHideState', field: 'hideState', state: v => (v ? 'HIDDEN' : 'NONE') },
     join: { op: 'UpdateSubredditSubscriptions', field: 'subscribeState', state: v => (v ? 'SUBSCRIBED' : 'NONE') },
     cvote: { op: 'UpdateCommentVoteState', field: 'voteState', state: v => (v === 1 ? 'UP' : v === -1 ? 'DOWN' : 'NONE'), kind: 't1' },
-    cdelete: { op: 'DeleteComment', field: '', state: () => '', kind: 't1' }
+    cdelete: { op: 'DeleteComment', field: '', state: () => '', kind: 't1' },
+    csave: { op: 'UpdateCommentSaveState', field: 'saveState', state: v => (v ? 'SAVED' : 'NONE'), kind: 't1' }
   };
   const fails = {};
   const dead = {};
@@ -81,6 +88,12 @@
     if (!token) return { ok: false, why: 'signed out' };
     const body = fill(t.body, { op: o.op, field: o.field, state: o.state(value), id, csrf: token }, '');
     if (!body) return { ok: false, why: 'template changed' };
+    const res = await postGql(body);
+    if (res.ok) fails[action] = 0;
+    else if (res.why !== 'rate limited' && ++fails[action] >= 3) dead[action] = res.why || 'failed';
+    return res;
+  }
+  async function postGql(body) {
     let ok = false, why = '';
     try {
       const r = await pageFetch(location.origin + '/svc/shreddit/graphql', {
@@ -100,11 +113,53 @@
         else ok = true;
       } else ok = true;
     } catch (e) { why = 'network'; }
-    if (ok) fails[action] = 0;
-    else if (why !== 'rate limited' && ++fails[action] >= 3) dead[action] = why || 'failed';
     return { ok, why };
   }
   Object.keys(OPS).forEach(k => { fails[k] = 0; });
+
+  // ---------- comment edit ----------
+  const EDIT_INPUT = new Set(['commentId', 'content']);
+  const EDIT_CONTENT = new Set(['markdown', 'richText']);
+  function editDrift() {
+    const t = fast.api && fast.api.writes()['gql:UpdateComment'];
+    const inp = t && t.body && t.body.variables && t.body.variables.input;
+    if (!t) return false;
+    if (!inp || typeof inp !== 'object') return true;
+    if (Object.keys(inp).some(k => !EDIT_INPUT.has(k))) return true;
+    return !!(inp.content && typeof inp.content === 'object' && Object.keys(inp.content).some(k => !EDIT_CONTENT.has(k)));
+  }
+  function edit(commentId, text) {
+    if (!/^t1_[a-z0-9]{1,16}$/i.test(String(commentId || ''))) return Promise.resolve({ ok: false, why: 'bad id' });
+    text = String(text || '').replace(/\r\n?/g, '\n').trim();
+    if (!text) return Promise.resolve({ ok: false, why: 'empty' });
+    if (text.length > 10000) return Promise.resolve({ ok: false, why: 'too long (10,000 max)' });
+    if (dead.edit) return Promise.resolve({ ok: false, why: 'stopped' });
+    if (editDrift()) return Promise.resolve({ ok: false, why: 'template changed' });
+    const p = chain.then(async () => {
+      const token = csrf();
+      if (!token) return { ok: false, why: 'signed out' };
+      const res = await postGql({ operation: 'UpdateComment', variables: { input: { commentId, content: { markdown: text } } }, csrf_token: token });
+      if (res.ok) fails.edit = 0;
+      else if (res.why !== 'rate limited' && ++fails.edit >= 3) dead.edit = res.why || 'failed';
+      return res;
+    });
+    chain = p.catch(() => {});
+    return p;
+  }
+  fails.edit = 0;
+  async function commentHtml(commentId, sub) {
+    if (!/^t1_[a-z0-9]{1,16}$/i.test(String(commentId || '')) || !/^\w{1,32}$/.test(String(sub || ''))) return '';
+    try {
+      const r = await pageFetch(location.origin + '/svc/shreddit/comment/' + commentId + '?depth=0&subredditName=' + encodeURIComponent(sub), {
+        credentials: 'include', headers: { accept: 'text/vnd.reddit.partial+html, text/html;q=0.9' }
+      });
+      if (!r.ok) return '';
+      const doc = new DOMParser().parseFromString(await r.text(), 'text/html');
+      const c = doc.querySelector('shreddit-comment[thingid="' + commentId + '"]') || doc.querySelector('shreddit-comment');
+      const b = c && c.querySelector('[slot="comment"]');
+      return b ? b.innerHTML : '';
+    } catch { return ''; }
+  }
 
   // ---------- comments ----------
   const REPLY_KEYS = new Set(['parentId', 'commentDepth', 'recaptchaToken', 'content', 'mode', 'richTextMedia', 'createCommentCujAttemptId', 'csrf_token']);
@@ -190,10 +245,13 @@
     join: (id, on) => send('join', id, !!on),
     cvote: (id, dir) => send('cvote', id, dir === 1 ? 1 : dir === -1 ? -1 : 0),
     cdelete: id => send('cdelete', id, 0),
+    csave: (id, on) => send('csave', id, !!on),
+    edit,
+    commentHtml,
     reply,
     me: () => { try { return localStorage.getItem('rbe-me') || ''; } catch { return ''; } },
     signedIn: () => !!csrf(),
-    can: action => action === 'reply' ? !dead.reply && !!csrf() : !!template(action) && !dead[action],
+    can: action => action === 'reply' || action === 'edit' ? !dead[action] && !!csrf() : !!template(action) && !dead[action],
     _fill: fill
   };
 })();

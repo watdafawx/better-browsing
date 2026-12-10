@@ -181,7 +181,7 @@
           c.distinguished === 'moderator' ? h('span', { class: 'rbe-tag mod' }, 'MOD') : null,
           c.author_flair_text ? h('span', { class: 'rbe-flair small' }, c.author_flair_text) : null,
           h('span', { class: 'rbe-muted' }, ' · ', score, ' · ',
-            h('span', { title: new Date(c.created_utc * 1000).toLocaleString() }, RBE.ago(c.created_utc)), c.edited ? ' · edited' : ''),
+            h('span', { title: new Date(c.created_utc * 1000).toLocaleString() }, RBE.ago(c.created_utc)), h('span', { class: 'rbe-c-edited' }, c.edited ? ' · edited' : '')),
           c.stickied ? h('span', { class: 'rbe-tag mod' }, 'Pinned') : null,
           h('span', { class: 'rbe-c-count rbe-muted' })),
         h('div', { class: 'md rbe-c-body', html: RBE.sanitize(c.body_html) }),
@@ -221,25 +221,28 @@
     const esc = t => t.replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]);
     const html = res.html || text.split(/\n{2,}/).map(p => '<p>' + esc(p).replace(/\n/g, '<br>') + '</p>').join('');
     return {
-      name: res.id, id: res.id.slice(3), author: res.author || W()?.me() || 'you', body_html: html, score: 1, likes: true,
+      name: res.id, id: res.id.slice(3), author: res.author || W()?.me() || 'you', body: text, body_html: html, score: 1, likes: true,
       created_utc: Date.now() / 1000, permalink: res.permalink || ctx.post.permalink + res.id.slice(3) + '/',
       depth: parentDepth + 1, replies: '', _own: true
     };
   }
-  // A Markdown box: Ctrl/⌘+Enter posts, Esc cancels. onPost(text) → Promise<{ ok, why }>
-  function composer(placeholder, onPost, onCancel) {
+  // A Markdown box: Ctrl/⌘+Enter posts, Esc cancels. onPost(text) → Promise<{ ok, why }>; opts { label, value }
+  function composer(placeholder, onPost, onCancel, opts) {
+    const label = (opts && opts.label) || 'Comment';
     const ta = h('textarea', { class: 'rbe-cbox-ta', placeholder, rows: 3, maxlength: 10000 });
+    if (opts && opts.value) { ta.value = opts.value; ta.rows = Math.min(12, Math.max(3, opts.value.split('\n').length + 1)); }
     const msg = h('span', { class: 'rbe-cbox-msg' });
-    const post = h('button', { class: 'rbe-cbox-post', type: 'button' }, 'Comment');
+    const post = h('button', { class: 'rbe-cbox-post', type: 'button' }, label);
     const box = h('div', { class: 'rbe-cbox' }, ta,
       h('div', { class: 'rbe-cbox-bar' }, msg, h('span', { class: 'rbe-grow' }),
         onCancel ? h('button', { class: 'rbe-linkbtn', type: 'button', onclick: () => onCancel() }, 'Cancel') : null, post));
     async function go() {
       const text = ta.value.trim();
       if (!text || post.disabled) return;
-      post.disabled = true; ta.readOnly = true; post.textContent = 'Posting\u2026'; msg.textContent = '';
+      post.disabled = true; ta.readOnly = true; post.textContent = 'Saving\u2026'; msg.textContent = '';
+      if (label === 'Comment') post.textContent = 'Posting\u2026';
       const r = await onPost(text);
-      post.disabled = false; ta.readOnly = false; post.textContent = 'Comment';
+      post.disabled = false; ta.readOnly = false; post.textContent = label;
       if (r && r.ok) { ta.value = ''; return; }
       msg.textContent = whyText(r && r.why);
     }
@@ -248,7 +251,7 @@
       if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); go(); }
       else if (e.key === 'Escape' && onCancel) { e.preventDefault(); e.stopPropagation(); onCancel(); }
     });
-    box.focusIn = () => ta.focus({ preventScroll: false });
+    box.focusIn = () => { ta.focus({ preventScroll: false }); ta.setSelectionRange(ta.value.length, ta.value.length); };
     return box;
   }
   function commentFoot(c, ctx, scoreEl, kids) {
@@ -297,7 +300,49 @@
       foot.after(box);
       box.focusIn();
     });
+    // Save / Saved (gql UpdateCommentSaveState, learned from one save on Reddit's page)
+    const save = h('button', { class: 'rbe-linkbtn', type: 'button' });
+    const paintSave = () => { save.textContent = c.saved ? 'Saved' : 'Save'; save.title = c.saved ? 'Unsave this comment' : 'Save this comment'; save.classList.toggle('on', !!c.saved); save.setAttribute('aria-pressed', String(!!c.saved)); };
+    paintSave();
+    let saving = false;
+    save.addEventListener('click', async () => {
+      if (saving) return;
+      if (!w.can('csave')) { RBE.toast('Save one comment on Reddit\u2019s own page once (Alt+Shift+R) so Fast UI learns how'); return; }
+      const was = !!c.saved;
+      c.saved = !was; paintSave(); saving = true;
+      const r = await w.csave(c.name, !was);
+      saving = false;
+      if (r.ok) { forget(); return; }
+      c.saved = was; paintSave();
+      RBE.toast(whyText(r.why));
+    });
     const mine = c._own || (c.author && c.author === w.me());
+    // Edit your own comment (gql UpdateComment, Markdown like Reddit's editor in Markdown mode)
+    let edit = null, ebox = null;
+    if (mine && c.author !== '[deleted]') {
+      edit = h('button', { class: 'rbe-linkbtn', type: 'button', title: 'Edit your comment (Markdown)' }, 'Edit');
+      edit.addEventListener('click', () => {
+        if (ebox) { ebox.focusIn(); return; }
+        const node = foot.closest('.rbe-c');
+        const body = node && node.querySelector(':scope > .rbe-c-main > .rbe-c-body');
+        const close = () => { if (ebox) { ebox.remove(); ebox = null; } if (body) body.hidden = false; };
+        ebox = composer('Edit (Markdown, Ctrl+Enter to save)', async text => {
+          const r = await w.edit(c.name, text);
+          if (!r.ok) return r;
+          forget();
+          c.body = text; c.edited = true;
+          const html = await w.commentHtml(c.name, ctx.post.subreddit);
+          if (body) body.innerHTML = RBE.sanitize(html || ownComment({ id: c.name }, text, 0, ctx).body_html);
+          const when = node && node.querySelector(':scope > .rbe-c-main > .rbe-c-head .rbe-c-edited');
+          if (when) when.textContent = ' \u00b7 edited';
+          close();
+          return r;
+        }, close, { label: 'Save edits', value: typeof c.body === 'string' ? c.body : '' });
+        if (body) body.hidden = true;
+        foot.before(ebox);
+        ebox.focusIn();
+      });
+    }
     let del = null;
     if (mine && c.author !== '[deleted]') {
       let armed = 0;
@@ -318,7 +363,7 @@
         foot.replaceChildren(focus);
       });
     }
-    const foot = h('div', { class: 'rbe-c-foot w' }, h('span', { class: 'rbe-cvote' }, up, down), reply, focus, del, out);
+    const foot = h('div', { class: 'rbe-c-foot w' }, h('span', { class: 'rbe-cvote' }, up, down), reply, save, focus, edit, del, out);
     paint();
     return foot;
   }
