@@ -6,7 +6,8 @@
 import { chromium, firefox } from 'playwright';
 import path from 'path';
 import fs from 'fs';
-import { esc, attrs, post, mediaBox, IMG, GALLERY, VIDEO, EMBED, BADEMBED, TEXT, AD, partial, HOME_NEXT, HOME_NEXT2, HOME_RELOAD, SUB_RELOAD, SUB_NEXT, homeFeed, doc, HOME_DOC, HOME_P2, HOME_P3, RELOAD_P1, DRIFT, SUB_DOC, SUB_RELOAD_P, NOFEED_DOC, STREAM_DOC } from './lib/reddit-fixtures.mjs';
+import { esc, attrs, post, mediaBox, IMG, GALLERY, VIDEO, EMBED, BADEMBED, TEXT, AD, partial, HOME_NEXT, HOME_NEXT2, HOME_RELOAD, SUB_RELOAD, SUB_NEXT, homeFeed, doc, HOME_DOC, HOME_P2, HOME_P3, RELOAD_P1, DRIFT, SUB_DOC, SUB_RELOAD_P, NOFEED_DOC, STREAM_DOC,
+  USER_DOC, USER_NEXT, SEARCH_DOC, SEARCH_NEXT, SEARCH_EMPTY_DOC } from './lib/reddit-fixtures.mjs';
 
 const usFile = path.resolve(process.argv[2] || process.env.US_FILE || 'dist/better-browsing-reddit.user.js');
 if (!fs.existsSync(usFile)) { console.log('FAIL userscript built: ' + usFile + ' missing (npm run build)'); process.exit(1); }
@@ -141,6 +142,26 @@ try {
     st.sub && st.sub.name === 'streamsub' && st.sub.joined && since(i).length === 1, { kind: st.kind, why: st.why, ids: st.posts.map(p => p.id), sub: st.sub });
   // (a redirect such as /r/all/ → / is not faked here: Playwright sends a fulfilled redirect's next request to the real host)
 
+  // ---------- M2: profile and search markup ----------
+  const pu = await E(d => { const r = RBE.fast.parse.html(d, { seen: new Set() }); return { user: r.user, next: r.next, items: r.posts.map(p => ({ id: p.id, kind: p.kind, permalink: p.permalink, postPermalink: p.postPermalink, postTitle: p.postTitle, sub: p.subName, author: p.author, replyTo: p.replyTo, score: p.score, created: p.created, text: p.text })) }; }, USER_DOC);
+  const c1 = pu.items.find(x => x.id === 't1_c1') || {};
+  check('parse profile: header fields from data-testid (name, display, icon, karma, contributions, cake day)', pu.user && pu.user.name === 'tester' && pu.user.display === 'Test Person' &&
+    pu.user.karma === 12345 && pu.user.contributions === 678 && /profileIcon/.test(pu.user.icon) && pu.user.cake === '2015-06-06T00:00:00.000Z' && pu.user.description === 'I test things', pu.user);
+  check('parse profile: posts and <shreddit-profile-comment> in page order, the load-after URL', pu.items.map(x => x.id).join() === 't3_uuu001,t1_c1,t1_c2' && pu.next === USER_NEXT, pu);
+  check('parse profile comment: thread, context link, sub, author, replied-to, score, time, body', c1.kind === 'comment' && c1.postPermalink === '/r/testsub/comments/ppp001/a_title/' &&
+    c1.permalink === '/r/testsub/comments/ppp001/comment/c1/?context=3' && c1.postTitle === 'Thread ppp001' && c1.sub === 'testsub' && c1.author === 'tester' && c1.replyTo === 'other_user' &&
+    c1.score === 7 && c1.created > 0 && /<strong>comment<\/strong>/.test(c1.text), c1);
+  const ps = await E(d => { const r = RBE.fast.parse.html(d, { seen: new Set() }); return { hasFeed: r.hasFeed, next: r.next, posts: r.posts.map(p => ({ id: p.id, lite: p.lite, title: p.title, sub: p.subName, author: p.author, score: p.score, comments: p.comments, permalink: p.permalink, created: p.created })) }; }, SEARCH_DOC);
+  check('parse search: units without shreddit-feed → lite posts (tracking context + counter row), the cursor partial', ps.hasFeed && ps.next === SEARCH_NEXT && ps.posts.length === 2 &&
+    ps.posts[1].lite && ps.posts[1].title === 'Deck <b>layout</b>' && ps.posts[1].sub === 'othersub' && ps.posts[1].author === 'poster_sss002' && ps.posts[1].score === 3 && ps.posts[1].comments === 1 &&
+    ps.posts[0].permalink === '/r/testsub/comments/sss001/a_title/' && ps.posts[0].created > 0, ps);
+  const pe = await E(d => { const r = RBE.fast.parse.html(d, {}); return { hasFeed: r.hasFeed, n: r.posts.length, next: r.next }; }, SEARCH_EMPTY_DOC);
+  check('parse search: a page with no results is a feed page (the end), not drift', pe.hasFeed && pe.n === 0 && !pe.next, pe);
+  const routes = await E(() => ['/user/x_1/', '/u/x_1/comments/', '/search/?q=a+b&type=posts&cId=1&iId=2&sort=top&t=week', '/r/testsub/search/?q=a&restrict_sr=1&type=posts', '/search/?q=a', '/search/?q=a&type=communities', '/user/x_1/saved/']
+    .map(u => { const r = RBE.fast.routeOf(u); return r ? r.key + ' ' + r.url : null; }));
+  check('routes: profiles and post searches (normalized), not other search tabs or profile pages', JSON.stringify(routes) === JSON.stringify(['user /user/x_1/', 'user /user/x_1/comments/',
+    'search /search/?q=a+b&type=posts&sort=top&t=week', 'search /r/testsub/search/?q=a&restrict_sr=1&type=posts', null, null, null]), routes);
+
   // ---------- breaker ----------
   i = mark();
   const d1 = await E(() => RBE.fast.api.page('/svc/shreddit/drift'));
@@ -150,7 +171,7 @@ try {
   check('drift: getDrift() says what failed', drift.length && /without id\/permalink/.test(drift[drift.length - 1].why), drift);
   await E(() => RBE.fast.api.breaker.reset('feed'));
   const nf = await E(() => RBE.fast.api.page('/r/nofeed/'));
-  check('drift: a route document without <shreddit-feed> trips the breaker', nf.kind === 'drift' && /shreddit-feed/.test(nf.why), nf);
+  check('drift: a route document without a feed trips the breaker', nf.kind === 'drift' && /no feed/.test(nf.why), nf);
   await E(() => RBE.fast.api.breaker.reset('feed'));
   state.status['/svc/shreddit/gone'] = { status: 404 };
   const g = await E(() => RBE.fast.api.page('/svc/shreddit/gone'));

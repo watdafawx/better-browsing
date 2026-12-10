@@ -28,7 +28,7 @@
 
   // ---------- which URLs we may ask for ----------
   // subreddit names are [A-Za-z0-9_] (multis join them with +), user names [A-Za-z0-9_-]: no dots, so `/r/x.json` never passes
-  const ROUTE_DOC = /^\/(?:$|\?|r\/[A-Za-z0-9_+]{2,200}\/?(?:(?:hot|new|top|rising|controversial|best)\/?)?(?:\?|$)|(?:user|u)\/[A-Za-z0-9_-]{2,40}\/?(?:submitted\/?)?(?:\?|$)|search\/?(?:\?|$))/i;
+  const ROUTE_DOC = /^\/(?:$|\?|r\/[A-Za-z0-9_+]{2,200}\/?(?:(?:hot|new|top|rising|controversial|best)\/?)?(?:\?|$)|(?:user|u)\/[A-Za-z0-9_-]{2,40}\/?(?:(?:submitted|comments)\/?)?(?:\?|$)|(?:r\/[A-Za-z0-9_]{2,200}\/)?search\/?(?:\?|$))/i;
   function allowed(url) {
     try {
       const u = new URL(String(url || ''), ORIGIN);
@@ -87,7 +87,7 @@
     return run;
   }
 
-  const result = (kind, extra) => Object.assign({ ok: kind === 'ok' || kind === 'end', kind, status: 0, posts: [], next: '', reload: '', sub: null, counts: null, why: '', moved: '' }, extra);
+  const result = (kind, extra) => Object.assign({ ok: kind === 'ok' || kind === 'end', kind, status: 0, posts: [], next: '', reload: '', sub: null, user: null, counts: null, why: '', moved: '' }, extra);
 
   async function fetchHtml(url, { signal, timeoutMs = 15000 } = {}) {
     const ctl = new AbortController();
@@ -106,7 +106,7 @@
   // Schema guard: what a parsed page must look like for us to trust it
   function guard(parsed, isDoc) {
     if (parsed.counts.seen === 0) {
-      if (isDoc && !parsed.hasFeed) return 'no shreddit-feed in the document';
+      if (isDoc && !parsed.hasFeed) return 'no feed in the document';
       return '';                                        // an empty page / the end of the feed
     }
     if (!parsed.posts.length && parsed.counts.bad > 0) return parsed.counts.bad + ' posts without id/permalink';
@@ -141,7 +141,7 @@
       let moved = '';
       if (isDoc && r.url) { const a = new URL(abs), b = new URL(r.url); if (b.origin === a.origin && routeKey(b.href) !== routeKey(a.href)) moved = b.pathname + b.search; }
       if (isDoc && parsed.reload) learnReload(moved || abs, parsed.reload);
-      return result(parsed.posts.length || parsed.next ? 'ok' : 'end', { status: r.status, posts: parsed.posts, next: parsed.next, reload: parsed.reload, sub: parsed.sub, counts: parsed.counts, moved });
+      return result(parsed.posts.length || parsed.next ? 'ok' : 'end', { status: r.status, posts: parsed.posts, next: parsed.next, reload: parsed.reload, sub: parsed.sub, user: parsed.user, counts: parsed.counts, moved });
     });
   }
 
@@ -151,13 +151,13 @@
       const bad = guard(parsed, true);
       if (bad) { breaker.open(opts.source || 'feed', 'landed page: ' + bad); return result('drift', { why: bad }); }
       if (parsed.reload) learnReload(location.href, parsed.reload);
-      return result(parsed.posts.length || parsed.next ? 'ok' : 'end', { posts: parsed.posts, next: parsed.next, reload: parsed.reload, sub: parsed.sub, counts: parsed.counts });
+      return result(parsed.posts.length || parsed.next ? 'ok' : 'end', { posts: parsed.posts, next: parsed.next, reload: parsed.reload, sub: parsed.sub, user: parsed.user, counts: parsed.counts });
     } catch (e) { return result('drift', { why: 'landed parse error' }); }
   }
 
   function first(routeUrl, opts = {}) {
     const key = routeKey(routeUrl);
-    if (opts.allowLanded !== false && key && key === routeKey(location.href) && document.querySelector('shreddit-feed')) return Promise.resolve(landed(opts));
+    if (opts.allowLanded !== false && key && key === routeKey(location.href) && P().isFeedPage(document)) return Promise.resolve(landed(opts));
     const re = learned().reload[key];
     if (re && allowed(re)) {
       // A stale learned URL must not trip the route's breaker: it gets its own, and the document is the fallback.

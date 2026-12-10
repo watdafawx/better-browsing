@@ -2,7 +2,9 @@
    <html data-rbe-fast="<route>"> while Fast UI owns the route (content.css then hides Reddit's page: it stays loaded,
    unpainted), "native" while the user asked for Reddit's own page, absent otherwise (setting off, a route we do not own,
    or a route whose breaker tripped this session).
-     RBE.fast.routeOf(url)    { key: 'home' | 'sub', sub, sort, path, url } or null
+     RBE.fast.routeOf(url)    { key: 'home' | 'sub' | 'user' | 'search', sub, sort, user, tab, q, path, url } or null
+                              user:   /user/<u>/[submitted|comments]/ (or /u/…), tab '' | 'submitted' | 'comments'
+                              search: /search/ or /r/<sub>/search/ with q and type=posts (Reddit's other tabs stay its own)
      RBE.fast.owns(url)       Fast UI would own that URL now (setting on, route on, not escaped, not broken)
      RBE.fast.apply()         set the attribute for the current URL; returns the route or null
      RBE.fast.escape(on)      the user's escape hatch, kept for this tab (sessionStorage)
@@ -15,6 +17,9 @@
   const ATTR = 'data-rbe-fast';
   const ESC = 'rbe-fast-native', BROKEN = 'rbe-fast-broken';
   const SORTS = ['best', 'hot', 'new', 'top', 'rising', 'controversial'];
+  const USER = /^\/(?:user|u)\/([A-Za-z0-9_-]{2,40})\/?(?:(submitted|comments)\/?)?$/i;
+  const SEARCH = /^(?:\/r\/([A-Za-z0-9_]{2,200}))?\/search\/?$/i;
+  const SEARCH_SORTS = ['relevance', 'hot', 'top', 'new', 'comments'];
   const SUB = /^\/r\/([A-Za-z0-9_+]{2,200})\/?(?:(best|hot|new|top|rising|controversial)\/?)?$/i;
 
   function routeOf(url) {
@@ -25,6 +30,27 @@
     if (p === '/') return { key: 'home', sub: '', sort: '', path: '/', url: '/' + u.search };
     const m = SUB.exec(p);
     if (m) return { key: 'sub', sub: m[1], sort: (m[2] || '').toLowerCase(), path: p, url: p + u.search };
+    const um = USER.exec(p);
+    if (um) {
+      const tab = (um[2] || '').toLowerCase();
+      const path = '/user/' + um[1] + '/' + (tab ? tab + '/' : '');
+      return { key: 'user', user: um[1], tab, sub: '', sort: '', path, url: path + u.search };
+    }
+    const sm = SEARCH.exec(p);
+    if (sm) {
+      const q = (u.searchParams.get('q') || '').trim();
+      if (!q || u.searchParams.get('type') !== 'posts') return null;
+      const sort = (u.searchParams.get('sort') || '').toLowerCase();
+      const sub = sm[1] && u.searchParams.get('restrict_sr') ? sm[1] : '';
+      const s = new URLSearchParams({ q });
+      if (sub) s.set('restrict_sr', '1');
+      s.set('type', 'posts');
+      if (SEARCH_SORTS.includes(sort) && sort !== 'relevance') s.set('sort', sort);
+      const t = (u.searchParams.get('t') || '').toLowerCase();
+      if (/^(hour|day|week|month|year|all)$/.test(t)) s.set('t', t);
+      const path = (sub ? '/r/' + sub : '') + '/search/';
+      return { key: 'search', q, sub, sort: SEARCH_SORTS.includes(sort) ? sort : '', time: s.get('t') || '', path, url: path + '?' + s };
+    }
     return null;
   }
 
@@ -81,6 +107,6 @@
     return Object.assign({}, t, s.accent ? { accent: s.accent } : null);
   }
 
-  Object.assign(fast, { routeOf, owns, apply, escape, fail, palette, SORTS, isEscaped: () => escaped, broken: () => Object.assign({}, broken) });
+  Object.assign(fast, { routeOf, owns, apply, escape, fail, palette, SORTS, SEARCH_SORTS, isEscaped: () => escaped, broken: () => Object.assign({}, broken) });
   fast.route = apply();
 })();

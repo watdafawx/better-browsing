@@ -149,3 +149,21 @@
     };
   } catch {}
 })();
+
+/* Reddit Fast UI: Reddit's router is a Navigation API `navigate` listener. Fast UI's own history entries
+   (pushState, and Back/Forward between them) would make it load each route again in the hidden page: the document,
+   graphql, recaptcha and every image, for nothing. While Fast UI owns the page (<html data-rbe-fast> set and not
+   "native") this listener, registered at document_start before Reddit's, keeps every navigate event from Reddit's:
+   same-document entries then just change the URL (Fast UI's popstate listener renders them), and a real navigation
+   (location.assign, a plain link) is the browser's normal page load. In "native" mode Reddit's router works as usual. */
+(() => {
+  try {
+    if (window.__rbeNavGuard || typeof navigation === 'undefined' || !navigation.addEventListener) return;
+    window.__rbeNavGuard = true;
+    const root = document.documentElement;
+    navigation.addEventListener('navigate', e => {
+      const a = root.getAttribute('data-rbe-fast');
+      if (a && a !== 'native') e.stopImmediatePropagation();
+    });
+  } catch {}
+})();

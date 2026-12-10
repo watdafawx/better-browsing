@@ -3,10 +3,15 @@
      RBE.fast.parse.html(text, opts)   an HTML string (fragment or whole document) parsed in an inert <template>:
                                        no script runs, no custom element upgrades, no image loads; never inserted
      RBE.fast.parse.root(node, opts)   a Document / DocumentFragment / Element already at hand (the landed page)
-       → { posts: [Post], next, reload, sub, counts: { seen, ads, bad, dupes }, hasFeed }
+       → { posts: [Post | Comment], next, reload, sub, user, counts: { seen, ads, bad, dupes }, hasFeed }
          next   = the `load-after` partial's src (Reddit's own next-page URL, as written), '' at the end
          reload = <shreddit-feed reload-url> (the route's first-page fragment, as written), '' when absent
          sub    = <shreddit-subreddit-header> fields, or null
+         user   = a profile's header (data-testid profile-*, karma-number, contribution-count, cake-day), or null
+     Profiles list <shreddit-post> and <shreddit-profile-comment> in page order. Search pages have no <shreddit-feed>:
+     each result is a [data-testid=search-sdui-post] unit (its tracking context JSON + title link + counter row), and the
+     next page is the faceplate-partial whose src is /svc/shreddit/search/…&cursor=.
+     RBE.fast.parse.isFeedPage(node)   the node holds a feed we read (shreddit-feed or search results)
        opts.seen: a Set of post ids already listed; duplicates are dropped (and added to it otherwise)
    Text bodies stay raw HTML in `post.text`: views run them through RBE.sanitize before they are shown. */
 (() => {
@@ -104,17 +109,70 @@
     };
   }
 
+  // One profile comment → a raw record for model.comment
+  function commentRecord(el) {
+    const bar = el.querySelector('shreddit-comment-action-row');
+    const subA = el.querySelector('a[data-testid="location-anchor"][href^="/r/"]');
+    const subName = (attr(subA, 'href').match(/^\/r\/([A-Za-z0-9_]+)/) || [])[1] || '';
+    const postA = el.querySelector('h2 a[href*="/comments/"]');
+    const info = el.querySelector('[id^="poster-info-"]');
+    const users = info ? [...info.querySelectorAll('a[href^="/user/"]')].map(a => (attr(a, 'href').match(/^\/user\/([A-Za-z0-9_-]+)/) || [])[1] || '') : [];
+    const body = el.querySelector('[id$="-post-rtjson-content"]');
+    const html = body ? body.innerHTML : '';
+    const vs = (attr(bar, 'vote-state') || '').toUpperCase();
+    return {
+      id: attr(el, 'comment-id'), permalink: attr(el, 'href') || attr(bar, 'permalink'), postPermalink: attr(postA, 'href'),
+      postTitle: textOf(postA, 300), sub: subName ? 'r/' + subName : '', subName, subIcon: https(attr(subA && subA.querySelector('img'), 'src')),
+      author: users[0] || '', authorId: attr(el, 'user-id'), replyTo: users[1] || '',
+      created: attr(el.querySelector('faceplate-timeago[ts]'), 'ts'), score: attr(bar, 'score'),
+      vote: vs === 'UP' ? 1 : vs === 'DOWN' ? -1 : 0, text: html.length <= 40000 ? html : ''
+    };
+  }
+
+  // One search result unit → a raw record for model.post (lite: Reddit's search page carries no media or vote state)
+  function searchRecord(el) {
+    let ctx = {};
+    try { ctx = JSON.parse(attr(el, 'data-faceplate-tracking-context') || '{}') || {}; } catch {}
+    const p = ctx.post || {}, sr = ctx.subreddit || {}, who = ctx.profile || {};
+    const a = el.querySelector('a[data-testid="post-title"][href]') || el.querySelector('a[data-testid="post-title-text"][href]');
+    const nums = [...el.querySelectorAll('[data-testid="search-counter-row"] faceplate-number[number]')].map(n => attr(n, 'number'));
+    const subA = el.querySelector('a[href^="/r/"] img');
+    return {
+      id: str(p.id) || attr(el, 'data-thingid'), type: 'search', lite: true,
+      sub: sr.name ? 'r/' + sr.name : '', subName: str(sr.name), subId: str(sr.id), subIcon: https(attr(subA, 'src')),
+      author: str(who.name), authorId: str(who.id),
+      title: str(p.title) || attr(a, 'aria-label'), permalink: attr(a, 'href'),
+      created: attr(el.querySelector('faceplate-timeago[ts]'), 'ts'), score: nums[0] || 0, comments: nums[1] || 0,
+      nsfw: !!(p.nsfw || sr.nsfw), spoiler: !!p.spoiler, media: null, text: ''
+    };
+  }
+  const str = v => (typeof v === 'string' ? v : '');
+
+  function userHeader(node) {
+    const name = node.querySelector('[data-testid="profile-display-name"]');
+    if (!name) return null;
+    const t = id => textOf(node.querySelector('[data-testid="' + id + '"]'), 300);
+    const n = id => parseInt(t(id).replace(/[^0-9]/g, ''), 10) || 0;
+    return { name: (t('profile-prefixed-name') || '').replace(/^u\//, '') || textOf(name, 60), display: textOf(name, 60),
+      icon: https(attr(node.querySelector('img[data-testid="profile-icon"]'), 'src')), description: t('profile-description'),
+      karma: n('karma-number'), contributions: n('contribution-count'), cake: attr(node.querySelector('time[data-testid="cake-day"]'), 'datetime') };
+  }
+
+  const SEARCH_UNIT = '[data-testid="search-sdui-post"]';
+  const isFeedPage = node => !!(node && node.querySelector && node.querySelector('shreddit-feed, search-results-page-tabs, ' + SEARCH_UNIT));
+
   const isAd = el => el.tagName === 'SHREDDIT-AD-POST' || el.hasAttribute('promoted') || el.hasAttribute('post-promoted') ||
     (el.classList && el.classList.contains('promotedlink'));
 
   function root(node, opts = {}) {
-    const out = { posts: [], next: '', reload: '', sub: null, counts: { seen: 0, ads: 0, bad: 0, dupes: 0 }, hasFeed: false };
+    const out = { posts: [], next: '', reload: '', sub: null, user: null, counts: { seen: 0, ads: 0, bad: 0, dupes: 0 }, hasFeed: false };
     if (!node || !node.querySelectorAll) return out;
     const feed = node.querySelector('shreddit-feed');
-    out.hasFeed = !!feed;
+    out.hasFeed = !!feed || isFeedPage(node);
     const scope = feed || node;
     out.reload = attr(feed, 'reload-url');
-    const after = scope.querySelector('faceplate-partial[slot="load-after"][src]') || scope.querySelector('faceplate-partial[src*="/feeds/"][src*="after="], faceplate-partial[src*="-more-posts/"][src*="after="]');
+    const after = scope.querySelector('faceplate-partial[slot="load-after"][src]') || scope.querySelector('faceplate-partial[src*="/feeds/"][src*="after="], faceplate-partial[src*="-more-posts/"][src*="after="]') ||
+      node.querySelector('faceplate-partial[src*="/svc/shreddit/search/"][src*="cursor="]');
     out.next = attr(after, 'src');
     const hdr = node.querySelector('shreddit-subreddit-header[name]');
     if (hdr) {
@@ -122,13 +180,16 @@
         description: attr(hdr, 'description').slice(0, 500), weekly: parseInt(attr(hdr, 'weekly-active-users'), 10) || 0,
         contributions: parseInt(attr(hdr, 'weekly-contributions'), 10) || 0, joined: hdr.hasAttribute('is-subscribed') };
     }
+    out.user = userHeader(node);
     const seen = opts.seen instanceof Set ? opts.seen : null;
-    for (const el of scope.querySelectorAll('shreddit-post, shreddit-ad-post')) {
+    const units = feed ? [] : [...node.querySelectorAll(SEARCH_UNIT)];
+    const els = units.length ? units : scope.querySelectorAll('shreddit-post, shreddit-ad-post, shreddit-profile-comment');
+    for (const el of els) {
       // a post nested in another (crosspost preview) is part of its parent, not a feed item
-      if (el.parentElement && el.parentElement.closest('shreddit-post, shreddit-ad-post')) continue;
+      if (!units.length && el.parentElement && el.parentElement.closest('shreddit-post, shreddit-ad-post, shreddit-profile-comment')) continue;
       out.counts.seen++;
-      if (isAd(el)) { out.counts.ads++; continue; }
-      const p = M().post(record(el));
+      if (!units.length && isAd(el)) { out.counts.ads++; continue; }
+      const p = units.length ? M().post(searchRecord(el)) : el.tagName === 'SHREDDIT-PROFILE-COMMENT' ? M().comment(commentRecord(el)) : M().post(record(el));
       if (!p) { out.counts.bad++; continue; }
       if (seen) { if (seen.has(p.id)) { out.counts.dupes++; continue; } seen.add(p.id); }
       out.posts.push(p);
@@ -145,5 +206,5 @@
     return root(t.content, opts);
   }
 
-  fast.parse = { html, root, record };
+  fast.parse = { html, root, record, isFeedPage };
 })();

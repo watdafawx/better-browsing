@@ -5,10 +5,11 @@ Popular/All, user profiles, search) with a light UI of our own, and leaves every
 JavaScript, no framework, no runtime dependency, same shape as X Fast UI (`x/FAST-UI-PLAN.md`) and Pinterest Fast UI
 (`pinterest/FAST-UI-PLAN.md`). Global `RBE`, code in `src/content/fast/`.
 
-Status (2026-12-10): **M1 built** (Reddit 1.4.0): shell, Home (For you), subreddit and Popular feeds with sorts,
-cards, the image viewer and post viewer through `RBE.feedSource`, escape hatches, breaker, and the M2 writes (vote,
-save, hide with Undo, join) with rollback; `npm run test:reddit:api` + `npm run test:reddit:fast`. Tested live on
-r/elgato. Off by default (`fastUi: false`); every milestone ships behind it. With Fast UI
+Status (2026-12-10): **M2 built** (Reddit 1.5.0): M1's shell, Home (For you), subreddit and Popular feeds with sorts,
+cards, the image viewer and post viewer through `RBE.feedSource`, escape hatches, breaker and writes (vote, save, hide
+with Undo, join) with rollback; M2 adds user profiles (Overview / Posts / Comments, comment cards) and post search
+(top bar, sorts, time, in a sub), and keeps Reddit's router from loading every in-app route again in the hidden page
+(§11b). `npm run test:reddit:api` + `npm run test:reddit:fast`. Tested live on r/elgato. Off by default (`fastUi: false`); every milestone ships behind it. With Fast UI
 off, today's tweak-in-place features (viewer, lightbox, video, theme, quick bar) keep working unchanged.
 
 Reddit is the cheapest of the three: the post viewer (`viewer.js`), the image viewer (`lightbox.js`), the thread
@@ -104,8 +105,8 @@ premium, wiki, community "about"/rules editing, devvit apps/games, `old.reddit.c
   |---|---|
   | `home` | `/`, `/?feed=for-you` |
   | `sub` | `/r/<sub>/`, `/r/<sub>/<hot\|new\|top\|rising\|controversial\|best>/`, `/r/popular/`, `/r/all/`, multis `/r/a+b/` |
-  | `user` | `/user/<u>/`, `/u/<u>/`, `…/submitted/` (M2; shape to confirm) |
-  | `search` | `/search/?q=` (posts; communities/people stay Reddit's; shape to confirm in M2) |
+  | `user` | `/user/<u>/`, `/u/<u>/`, `…/submitted/`, `…/comments/` (other profile pages, e.g. `saved/`, stay Reddit's) |
+  | `search` | `/search/?q=…&type=posts`, `/r/<sub>/search/?q=…&restrict_sr=1&type=posts` (other `type`s stay Reddit's) |
   | overlay | `/r/<sub>/comments/<id>/…` **only as an overlay entry over one of the above** | `loadThread()` (cache) | |
   | everything else | a comments page loaded directly (M1–M3), `/r/<sub>/{wiki,about,submit,s}/…`, `/settings`, `/chat`, `/message`, `/notifications`, `/submit`, `/mod`, `/premium`, `/media`, `/login`, `/t/`, `/answers`, … | **Reddit** |
 
@@ -375,7 +376,15 @@ Popup and settings panel get a "Fast UI (beta)" section. Theme/accent reuse the 
 4. Whether `reload-url` is stable across sessions (it carries no session id today) and how long a learned one works.
 5. Which `www.redditstatic.com` paths are the app bundles (for the M3 rules) and whether CSS needs blocking.
 6. ~~Subreddit markup~~: confirmed the same shape (§0). Still open: where the joined-subs list sits in the left nav.
-7. The shape of user-profile and search pages (`/user/<u>/`, `/search/?q=`): same `shreddit-feed` + `load-after`?
+7. ~~Profiles and search~~ (2026-12-10): a profile is a `shreddit-feed` (no `reload-url`) of `shreddit-post` and
+   `shreddit-profile-comment` (`comment-id`, `href` = the comment with `?context=3`, the thread in `h2 a`, body in
+   `[id$="-post-rtjson-content"]`, `shreddit-comment-action-row score vote-state`), header by `data-testid`
+   (`profile-display-name`, `profile-prefixed-name`, `profile-icon`, `profile-description`, `karma-number`,
+   `contribution-count`, `cake-day`), load-after `/svc/shreddit/profiles/profile_<overview|posts|comments>-more-posts/new/?after=…&name=<u>`.
+   Search has no `shreddit-feed` and no `shreddit-post`: each result is `[data-testid="search-sdui-post"]`
+   (`data-faceplate-tracking-context` JSON with post id/title/nsfw/spoiler, author, sub; `a[data-testid="post-title"]`;
+   `faceplate-timeago[ts]`; two `faceplate-number` in `search-counter-row` = votes, comments), 7 per page, no media and
+   no vote state; the next page is `faceplate-partial[src^="/svc/shreddit/search/"]…&cursor=` (not slotted).
 
 ## 11b. Found while building M1 (live, 2026-12-10)
 
@@ -390,6 +399,10 @@ Popup and settings panel get a "Fast UI (beta)" section. Theme/accent reuse the 
   sheet), and `<rbe-fast>` is never defined: the host forces `visibility: visible`.
 - **`/svc/shreddit/events` blocked by DNR makes Reddit retry in a storm** (177 failures in 10 s, filling the resource
   timing buffer); `main-world-api.js` answers it with a 204 instead, and the page then sends none.
+- **Reddit's router is a Navigation API `navigate` listener**: every Fast UI `pushState` (and Back between our
+  entries) made Reddit's hidden app load that route again (document, graphql, recaptcha, images). `main-world-api.js`
+  registers a `navigate` listener at document_start and stops propagation while `data-rbe-fast` is a route (not
+  `native`); a Back to a route we don't own is then a page load.
 - Reddit's left nav partial (`common-left-nav`) is sometimes fetched but never inserted (Reddit-side, intermittent),
   which reads as "missing buttons" on Reddit's own page.
 

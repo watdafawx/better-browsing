@@ -49,6 +49,12 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .subhdr .grow { flex: 1; min-width: 0; }
 .join { height: 34px; padding: 0 18px; border-radius: 999px; font-weight: 700; background: var(--accent); color: #fff; }
 .join.on { background: none; border: 1px solid var(--border); color: var(--text); }
+.subhdr .desc { color: var(--text); font-size: 13px; margin-top: 4px; overflow-wrap: anywhere; }
+.qhdr { padding: 8px 4px 10px; }
+.qhdr h1 { margin: 0; font-size: 20px; line-height: 1.3; overflow-wrap: anywhere; }
+.qhdr .meta { color: var(--weak); font-size: 12px; margin-top: 2px; }
+.sorts .gap { flex: 1; }
+.sorts .ext { font-weight: 500; }
 .sorts { display: flex; gap: 4px; padding: 0 0 8px; border-bottom: 1px solid var(--border); margin-bottom: 4px; flex-wrap: wrap; }
 
 /* list + cards */
@@ -63,6 +69,10 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .hd a:hover { text-decoration: underline; color: var(--text); }
 .hd .sub { color: var(--text); font-weight: 600; }
 .hd .dot::before { content: "•"; }
+.hd .pt { color: var(--text); font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hd.by { margin-top: 3px; }
+.cmt .tx { margin: 6px 0 4px; }
+.card.seen .hd .pt { color: var(--weak); }
 .flair { display: inline-block; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle;
   padding: 1px 8px; border-radius: 999px; background: var(--hover); color: var(--text); font-size: 11px; font-weight: 600; }
 .tag { font-size: 11px; font-weight: 700; padding: 0 6px; border-radius: 4px; }

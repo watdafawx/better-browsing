@@ -17,7 +17,10 @@
   const R = () => fast.render;
   const log = (...a) => console.info('[RBE fast]', ...a);
 
-  const landedUrl = location.pathname + location.search;
+  // the landed route in its normalized form (search drops Reddit's cId/iId, /u/ becomes /user/)
+  const urlOf = u => { const r = fast.routeOf(u); return r ? r.url : ''; };
+  const landedUrl = urlOf() || location.pathname + location.search;
+  const onLanded = () => (urlOf() || location.pathname + location.search) === landedUrl && fast.parse.isFeedPage(document);
   const state = { saved: new Set(), hidden: new Set(), revealed: new Set(), seen: new Set() };
   const views = new Map();            // route url -> view
   let view = null, route = null, list = null, mounted = false, host = null, sr = null, ui = {}, sel = '';
@@ -54,7 +57,7 @@
 
   // ---------- views ----------
   function newView(r) {
-    return { url: r.url, route: r, posts: [], byId: new Map(), seen: new Set(), next: '', sub: null, heights: new Map(), y: 0,
+    return { url: r.url, route: r, posts: [], byId: new Map(), seen: new Set(), next: '', sub: null, user: null, heights: new Map(), y: 0,
       loading: false, done: false, err: '', started: false };
   }
   function addPosts(v, posts) {
@@ -91,6 +94,7 @@
       if (isFirst && r.moved) retarget(v, r.moved);
       if (r.sub) v.sub = subOf(r.sub.name, r.sub);
       else if (!v.sub && v.route.key === 'sub') v.sub = subOf(v.route.sub);
+      if (r.user) v.user = r.user;
       const n = addPosts(v, r.posts);
       v.next = r.next || '';
       v.done = !v.next;
@@ -129,10 +133,15 @@
   }
 
   // A route Reddit changed under us: Reddit's own page takes it back for the session
+  // Profiles and searches fail one at a time (a suspended or NSFW-gated user, a 404): that page alone goes to Reddit
+  // (?rbe=native: this load only), the route stays ours.
   function giveBack(r, why) {
-    fast.fail(r.key, why);
-    RBE.toast('Reddit changed something; showing its own page');
-    if ((r.url === landedUrl) && document.querySelector('shreddit-feed')) { unmountForNative(); return; }
+    const soft = r.key === 'user' || r.key === 'search';
+    if (!soft) fast.fail(r.key, why);
+    else console.warn('[RBE fast] showing Reddit’s own page for', r.url, '(' + why + ')');
+    RBE.toast(soft ? 'Showing Reddit’s own page' : 'Reddit changed something; showing its own page');
+    if (r.url === landedUrl && (onLanded() || (soft && urlOf() === landedUrl))) { unmountForNative(); if (soft) fast.api.breaker.reset('feed'); return; }
+    if (soft) { const u = new URL(r.url, location.origin); u.searchParams.set('rbe', 'native'); location.assign(u.pathname + u.search); return; }
     location.reload();
   }
 
@@ -162,7 +171,9 @@
     measure();
     list.setRows(v.posts.map(p => ({ key: p.id, post: p })), v.heights);
     header(); foot(); rail();
-    document.title = route.key === 'home' ? 'Reddit' : (route.sub.includes('+') ? 'r/' + route.sub : 'r/' + route.sub);
+    document.title = route.key === 'home' ? 'Reddit' : route.key === 'user' ? 'u/' + route.user + ' - Reddit'
+      : route.key === 'search' ? route.q + ' - Reddit search' : 'r/' + route.sub;
+    if (ui.search) ui.search.value = route.key === 'search' ? route.q : '';
     scrollTo({ top: y || 0, behavior: 'instant' });
     list.refresh();
     if (!v.started) loadFirst(v);
@@ -174,6 +185,8 @@
     const r = route, s = view && view.sub;
     const tabs = [['/', 'Home'], ['/r/popular/', 'Popular']];     // /r/all/ now redirects to Home
     ui.tabs.replaceChildren(...tabs.map(([u, t]) => h('a', { class: 'tab' + (activeTab(u) ? ' on' : ''), href: u, 'data-go': '' }, t)));
+    if (r.key === 'user') { ui.head.replaceChildren(...userHeader(r, view.user)); return; }
+    if (r.key === 'search') { ui.head.replaceChildren(...searchHeader(r)); return; }
     if (r.key !== 'sub') { ui.head.replaceChildren(); return; }
     const name = s && s.name && s.name.toLowerCase() === r.sub.toLowerCase() ? s.name : r.sub;
     const icon = (view.posts.find(p => p.subName.toLowerCase() === r.sub.toLowerCase()) || {}).subIcon;
@@ -191,6 +204,46 @@
         const on = (r.sort || (special ? 'hot' : '')) === k;
         return h('a', { class: 'chip' + (on ? ' on' : ''), href: base + (k ? k + '/' : ''), 'data-go': '' }, t);
       })));
+  }
+  function userHeader(r, u) {
+    const name = (u && u.name) || r.user;
+    const since = u && u.cake ? new Date(u.cake) : null;
+    const meta = u ? [u.karma ? RBE.num(u.karma) + ' karma' : '', u.contributions ? RBE.num(u.contributions) + ' contributions' : '',
+      since && !isNaN(since) ? 'since ' + since.toLocaleDateString(undefined, { year: 'numeric', month: 'short' }) : ''].filter(Boolean).join(' · ') : '';
+    const base = R().userPath(r.user);
+    const tabs = [['', 'Overview'], ['submitted', 'Posts'], ['comments', 'Comments']];
+    return [
+      h('div', { class: 'subhdr' },
+        R().icon('u/' + name, u && u.icon, 56),
+        h('div', { class: 'grow' },
+          h('h1', null, u && u.display && u.display !== name ? u.display : 'u/' + name),
+          u && u.display && u.display !== name ? h('div', { class: 'meta' }, 'u/' + name) : null,
+          meta ? h('div', { class: 'meta' }, meta) : null,
+          u && u.description ? h('div', { class: 'desc' }, u.description) : null)),
+      h('div', { class: 'sorts' }, ...tabs.map(([k, t]) => h('a', { class: 'chip' + (r.tab === k ? ' on' : ''), href: base + (k ? k + '/' : ''), 'data-go': '' }, t)))
+    ];
+  }
+  // a search URL from the current one with some params changed
+  function searchUrl(r, set) {
+    const u = new URL(r.url, location.origin);
+    for (const [k, v] of Object.entries(set)) { if (v) u.searchParams.set(k, v); else u.searchParams.delete(k); }
+    return u.pathname + u.search;
+  }
+  function searchHeader(r) {
+    const sorts = [['', 'Relevance'], ['hot', 'Hot'], ['top', 'Top'], ['new', 'New'], ['comments', 'Comments']];
+    const times = [['', 'All time'], ['year', 'Year'], ['month', 'Month'], ['week', 'Week'], ['day', 'Today'], ['hour', 'Hour']];
+    // Reddit's other result tabs stay its own pages (a page load)
+    const other = [['communities', 'Communities'], ['comments', 'Comments'], ['people', 'People']]
+      .map(([t, label]) => h('a', { class: 'chip ext', href: '/search/?' + new URLSearchParams({ q: r.q, type: t }), title: 'Reddit’s own page' }, label + ' ↗'));
+    const timed = r.sort === 'top' || r.sort === 'comments' || (!r.sort && r.time);
+    return [
+      h('div', { class: 'qhdr' }, h('h1', { dir: 'auto' }, 'Results for “' + r.q + '”'),
+        h('div', { class: 'meta' }, r.sub ? h('span', null, 'in r/' + r.sub + ' · ', h('a', { class: 'lnk', href: '/search/?' + new URLSearchParams({ q: r.q, type: 'posts' }), 'data-go': '' }, 'search all of Reddit')) : 'Posts')),
+      h('div', { class: 'sorts' },
+        ...sorts.map(([k, t]) => h('a', { class: 'chip' + (r.sort === k || (!r.sort && k === '') ? ' on' : ''), href: searchUrl(r, { sort: k, t: k === 'top' || k === 'comments' ? r.time : '' }), 'data-go': '' }, t)),
+        h('span', { class: 'gap' }), ...other),
+      timed ? h('div', { class: 'sorts' }, ...times.map(([k, t]) => h('a', { class: 'chip' + (r.time === k ? ' on' : ''), href: searchUrl(r, { t: k }), 'data-go': '' }, t))) : null
+    ].filter(Boolean);
   }
   const activeTab = u => (u === '/' ? route.key === 'home' : route.key === 'sub' && ('/r/' + route.sub.toLowerCase() + '/') === u);
   function rail() {
@@ -212,7 +265,7 @@
     else if (v.err) c = h('div', { class: 'banner' }, 'Couldn’t load more (' + v.err + ').', h('button', { class: 'lnk', 'data-act': 'retry' }, 'Retry'));
     else if (v.loading) c = h('div', { class: 'spin' });
     else if (v.done && v.posts.length) c = h('div', null, 'You’ve reached the end.');
-    else if (v.done) c = h('div', null, 'No posts here.');
+    else if (v.done) c = h('div', null, v.route.key === 'search' ? 'No results.' : 'No posts here.');
     else c = null;
     ui.foot.replaceChildren(...[c].filter(Boolean));
   }
@@ -239,7 +292,10 @@
     const r = fast.routeOf();
     let st = null;
     try { st = history.state; } catch {}
-    if (!r || !fast.owns()) { if (st && st.rbe === 1) { e.stopImmediatePropagation(); location.reload(); } return; }
+    // a route we do not own: Reddit's router never saw this entry (main-world-api.js keeps navigate events from it
+    // while we own the page), so it is a page load
+    const a = document.documentElement.getAttribute('data-rbe-fast');
+    if (!r || !fast.owns()) { if ((st && st.rbe === 1) || (a && a !== 'native')) { e.stopImmediatePropagation(); location.reload(); } return; }
     e.stopImmediatePropagation();
     if (view && view.url === r.url) return;
     go(r.url, false);
@@ -250,7 +306,7 @@
     pauseOurs();
     closeOverlays();
     fast.escape(true);
-    if (location.pathname + location.search === landedUrl && document.querySelector('shreddit-feed')) { unmountForNative(); return; }
+    if (onLanded()) { unmountForNative(); return; }
     location.reload();
   }
   function unmountForNative() {
@@ -287,6 +343,8 @@
 
   // ---------- actions ----------
   const postOf = id => view && view.byId.get(id);
+  // comments on a profile: no vote/save/hide shapes learned for them yet
+  const isPost = id => { const p = postOf(id); return !!p && p.kind !== 'comment'; };
   function rerenderActions(id) {
     const node = list && list.nodes().find(n => n._key === id);
     const p = postOf(id);
@@ -301,7 +359,7 @@
   const unlearned = what => RBE.toast(`${what} once on Reddit's own page (Alt+Shift+R) so Fast UI can learn how`);
   async function vote(id, dir) {
     const p = postOf(id);
-    if (!p) return;
+    if (!p || p.kind === 'comment') return;
     const prev = p.vote, next = prev === dir ? 0 : dir;
     p.vote = next; p.score += next - prev;
     rerenderActions(id);
@@ -312,6 +370,7 @@
     }
   }
   async function save(id) {
+    if (!isPost(id)) return;
     const on = !state.saved.has(id);
     on ? state.saved.add(id) : state.saved.delete(id);
     rerenderActions(id);
@@ -322,6 +381,7 @@
     } else RBE.toast(on ? 'Saved' : 'Removed from saved');
   }
   async function hide(id, on) {
+    if (!isPost(id)) return;
     on ? state.hidden.add(id) : state.hidden.delete(id);
     rerender(id);
     const r = await fast.writes.hide(id, on);
@@ -344,18 +404,24 @@
 
   function pauseOurs() { if (sr) sr.querySelectorAll('video').forEach(v => { try { v.pause(); } catch {} }); }
 
-  function openPost(p) {
+  function openPost(p, context) {
     if (!p) return;
     state.seen.add(p.id);
     select(p.id, false);
     const mode = RBE.settings.viewerMode;
     pauseOurs();
+    if (p.kind === 'comment') {
+      const url = context ? p.permalink.replace(/\?.*$/, '') : p.postPermalink;
+      if (mode === 'off') { location.assign(context ? p.permalink : url); return; }
+      RBE.openViewer(url, null, mode === 'inline' ? 'side' : mode === 'lightbox' ? 'modal' : mode);
+      return;
+    }
     if (mode === 'off') { location.assign(p.permalink); return; }
     if (mode === 'lightbox') { openLb(p, 0); return; }
     RBE.openViewer(p.permalink, null, mode === 'inline' ? 'side' : mode);
   }
   function openLb(p, index) {
-    if (!RBE.openLightbox || RBE.settings.lightbox === false) { openPost(p); return; }
+    if (!RBE.openLightbox || RBE.settings.lightbox === false || p.kind === 'comment') { openPost(p); return; }
     pauseOurs();
     state.seen.add(p.id);
     RBE.openLightbox({ postId: p.id, index: index || 0, scope: 'feed' });
@@ -411,6 +477,7 @@
         if (cardEl.querySelector('.media.blur')) { state.revealed.add(id); return rerender(id); }
         return openLb(p, 0);
       }
+      case 'context': return openPost(p, true);
       case 'open': default: return openPost(p);
     }
   }
@@ -492,12 +559,13 @@
       return { id: p.id, data: R().lbData(p), items: items.length ? items : null, forceText: !!force };
     };
     return {
-      entries(includeId) { return view.posts.filter(p => keep(p) || p.id === includeId).map(p => entry(p, p.id === includeId && !keep(p))); },
+      entries(includeId) { return view.posts.filter(p => p.kind !== 'comment' && (keep(p) || p.id === includeId)).map(p => entry(p, p.id === includeId && !keep(p))); },
       more: async () => { const before = view.posts.length; await loadMore(); return view.posts.length > before; },
       reveal: id => { state.seen.add(id); select(id, false); reveal(id, 'center'); },
       step(permalink, dir) {
-        const i = view.posts.findIndex(p => p.permalink === permalink);
-        const next = view.posts[(i < 0 ? (dir > 0 ? -1 : view.posts.length) : i) + dir];
+        const posts = view.posts.filter(p => p.kind !== 'comment');
+        const i = posts.findIndex(p => p.permalink === permalink);
+        const next = posts[(i < 0 ? (dir > 0 ? -1 : posts.length) : i) + dir];
         if (!next) { if (dir > 0) loadMore(); return ''; }
         state.seen.add(next.id);
         select(next.id, false);
@@ -530,8 +598,15 @@
       if (!q) return;
       const m = /^\/?r\/([A-Za-z0-9_+]{2,200})\/?$/i.exec(q);
       ui.search.blur();
-      if (m) go('/r/' + m[1] + '/');
-      else location.assign('/search/?q=' + encodeURIComponent(q) + (route.key === 'sub' && !/^(popular|all)$/i.test(route.sub) ? '&restrict_sr=1&sr_name=' + encodeURIComponent(route.sub) : ''));
+      const um = /^\/?u(?:ser)?\/([A-Za-z0-9_-]{2,40})\/?$/i.exec(q);
+      if (m) return go('/r/' + m[1] + '/');
+      if (um) return go('/user/' + um[1] + '/');
+      // in a subreddit (or a search inside one) the search stays in it, like Reddit's own box
+      const inSub = route.key === 'sub' && !/^(popular|all)$/i.test(route.sub) && !route.sub.includes('+') ? route.sub : route.key === 'search' ? route.sub : '';
+      const p = new URLSearchParams({ q });
+      if (inSub) p.set('restrict_sr', '1');
+      p.set('type', 'posts');
+      go((inSub ? '/r/' + inSub : '') + '/search/?' + p);
     });
     ui.tabs = h('nav', { class: 'tabs' });
     ui.top = h('header', { class: 'top' },

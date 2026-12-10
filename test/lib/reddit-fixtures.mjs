@@ -64,6 +64,9 @@ export const doc = (title, body) => `<!DOCTYPE html><html lang="en-US"><head><me
 <script>
   // Reddit's components: count upgrades so the test sees that parsed fragments never upgrade
   window.__upgrades = 0;
+  // Reddit's router is a Navigation API listener: count what reaches it
+  window.__redditNav = 0;
+  if (window.navigation) navigation.addEventListener('navigate', () => { window.__redditNav++; });
   customElements.define('shreddit-post', class extends HTMLElement { connectedCallback() { window.__upgrades++; } });
 </script></body></html>`;
 export const HOME_DOC = doc('Reddit - home', `<reddit-header-large></reddit-header-large>
@@ -86,3 +89,53 @@ export const NOFEED_DOC = doc('Something else', `<main><h1>Not a feed</h1></main
 export const STREAM_DOC = doc('r/streamsub', `<div id="s_1"></div><template for="s_1"><div id="s_2"></div>
   <shreddit-subreddit-header name="streamsub" subreddit-id="t5_str1" display-name="Stream Sub" prefixed-name="r/streamsub" weekly-active-users="1200" weekly-contributions="30" is-subscribed=""></shreddit-subreddit-header>
   <template for="s_2"><shreddit-feed navigation-session-id="st-1" reload-url="/svc/shreddit/community-more-posts/hot/?name=streamsub">${post('fff001', 'text', { 'subreddit-name': 'streamsub', 'subreddit-prefixed-name': 'r/streamsub' }, TEXT('fff001'))}${post('fff002', 'image', { 'subreddit-name': 'streamsub', 'subreddit-prefixed-name': 'r/streamsub' }, IMG('fff002'))}</shreddit-feed></template></template>`);
+
+// ---------- M2: profiles and search ----------
+// A profile comment as Reddit renders it on /user/<u>/ (overview and comments tab)
+export const PCOMMENT = (cid, postId, body, extra = {}) => `<shreddit-profile-comment ${attrs({ 'data-ks-item': true,
+  href: `/r/testsub/comments/${postId}/comment/${cid}/?context=3`, 'telemetry-noun': 'comment', 'comment-id': 't1_' + cid, 'data-feed-element-id': 't1_' + cid,
+  'reload-url': `/svc/shreddit/comment/t1_${cid}?isProfile=true`, 'user-id': 't2_tester1', ...extra })}>
+  <div><a data-ks-id="t1_${cid}" href="/r/testsub/comments/${postId}/comment/${cid}/?context=3" aria-label="Thread for a comment"></a>
+  <div><div><div><faceplate-tracker noun="subreddit"><faceplate-hovercard label="r/testsub"><a data-testid="location-anchor" href="/r/testsub/" role="presentation"><span avatar=""><span><img src="https://styles.redditmedia.com/t5_test1/icon.png" alt=""></span></span></a>
+    <div slot="content"><faceplate-partial src="/svc/shreddit/community-hover-card/testsub" loading="programmatic"></faceplate-partial></div></faceplate-hovercard></faceplate-tracker>
+    <div><faceplate-tracker noun="subreddit"><faceplate-hovercard label="r/testsub"><a data-testid="location-anchor" href="/r/testsub/"><span>r/testsub</span></a></faceplate-hovercard></faceplate-tracker><span> • </span>
+    <h2><a href="/r/testsub/comments/${postId}/a_title/" target="_blank">Thread ${postId}</a></h2></div></div>
+    <shreddit-stop-propagation><div><span id="poster-info-t1_${cid}"><faceplate-hovercard label="tester details"><a href="/user/tester/"><span dir="auto">tester</span></a></faceplate-hovercard>
+      replied to <faceplate-hovercard label="other_user details"><a href="/user/other_user/"><span dir="auto">other_user</span></a></faceplate-hovercard></span>
+      <faceplate-timeago ts="2026-12-09T14:53:34.767000+0000" short=""></faceplate-timeago></div></shreddit-stop-propagation></div>
+  <div><div><div id="-post-rtjson-content" class="md"><p>${body}</p></div></div></div>
+  <div><shreddit-comment-action-row comment-id="t1_${cid}" slot="actionRow" score="7" permalink="/r/testsub/comments/${postId}/comment/${cid}/?context=3" vote-state="NONE"></shreddit-comment-action-row></div></div>
+</shreddit-profile-comment>`;
+export const USER_NEXT = '/svc/shreddit/profiles/profile_overview-more-posts/new/?after=dDFfYzI%3D&name=tester&navigationSessionId=u-1&feedLength=3&referer=www.reddit.com';
+const userHead = `<div data-testid="profile-main"><img data-testid="profile-icon" id="profile-icon" src="https://styles.redditmedia.com/t5_u1/styles/profileIcon_x.png" alt="tester u/tester avatar">
+  <div data-testid="profile-details-wrapper"><h1 data-testid="profile-display-name"><span data-testid="nameplate"><span>Test Person</span></span></h1><p data-testid="profile-prefixed-name"><span dir="auto">u/tester</span></p></div>
+  <p data-testid="profile-description">I test things</p>
+  <faceplate-tooltip><span slot="trigger" data-testid="karma-number"> 12,345 </span></faceplate-tooltip><span data-testid="contribution-count">678</span>
+  <time datetime="2015-06-06T00:00:00.000Z" data-testid="cake-day">11 y</time><button data-testid="follow-button">Follow</button></div>`;
+const uPost = (id, t) => post(id, t, { author: 'tester', 'author-id': 't2_tester1' }, t === 'text' ? TEXT(id) : IMG(id));
+export const USER_DOC = doc('tester (u/tester) - Reddit', `${userHead}
+  <shreddit-feed navigation-session-id="u-1" is-feed-translatable>
+  <article>${uPost('uuu001', 'image')}</article><hr><article>${PCOMMENT('c1', 'ppp001', 'First <strong>comment</strong><script>window.__pwned="c"</script>')}</article><hr>
+  <article>${PCOMMENT('c2', 'ppp002', 'Second comment')}</article><hr>${partial(USER_NEXT)}</shreddit-feed>`);
+export const USER_P2 = `<article>${uPost('uuu002', 'text')}</article><hr><article>${PCOMMENT('c3', 'ppp003', 'Third comment')}</article>`;
+export const USER_POSTS_DOC = doc('tester (u/tester) - Reddit', `${userHead}
+  <shreddit-feed navigation-session-id="u-2" is-feed-translatable><article>${uPost('uuu001', 'image')}</article><hr><article>${uPost('uuu002', 'text')}</article></shreddit-feed>`);
+
+// A search result unit (/search/?q=…&type=posts): no shreddit-feed, no shreddit-post; data in the tracking context
+export const SUNIT = (id, title, sub = 'testsub', votes = 16, comments = 47) => `<search-telemetry-tracker ${attrs({
+  'data-faceplate-tracking-context': JSON.stringify({ action_info: { position: 0 }, post: { id: 't3_' + id, nsfw: false, spoiler: false, title },
+    profile: { id: 't2_a' + id, name: 'poster_' + id }, search: { structure_type: 'search' }, subreddit: { id: 't5_' + sub, name: sub, nsfw: false } }),
+  'view-events': 'search/view/post', 'data-testid': 'search-sdui-post', 'data-thingid': 't3_' + id })}>
+  <div data-testid="search-post-unit"><search-telemetry-tracker click-events="search/click/post"><h2><a data-testid="post-title" href="/r/${sub}/comments/${id}/a_title/" aria-label="${esc(title)}"><faceplate-screen-reader-content>${esc(title)}</faceplate-screen-reader-content></a></h2></search-telemetry-tracker>
+  <div data-testid="sdui-post-unit"><div><div class="post-credit-row"><span><faceplate-hovercard label="r/${sub}"><search-telemetry-tracker><a href="/r/${sub}/"><span><span><span><img src="https://styles.redditmedia.com/t5_${sub}/icon.png" alt=""></span></span></span><span>r/${sub}</span></a></search-telemetry-tracker>
+  <div slot="content"><faceplate-partial src="/svc/shreddit/community-hover-card/${sub}" loading="programmatic"></faceplate-partial></div></faceplate-hovercard><span>·</span><faceplate-timeago format="narrow" ts="2026-11-02T16:36:12.050000+0000"></faceplate-timeago></span></div></div>
+  <a data-testid="post-title-text" href="/r/${sub}/comments/${id}/a_title/">${esc(title)}</a>
+  <div data-testid="search-counter-row"><span><faceplate-number number="${votes}" pretty=""></faceplate-number> votes</span><span>·</span><span><faceplate-number number="${comments}" pretty=""></faceplate-number> comments</span></div></div></div></search-telemetry-tracker>`;
+export const SEARCH_NEXT = '/svc/shreddit/search/?q=deck&type=posts&cursor=eyJjIjoiMSJ9';
+const sTabs = q => `<search-results-page-tabs><a href="/search/?q=${q}&type=all">All</a><a href="/search/?q=${q}&type=posts">Posts</a></search-results-page-tabs>`;
+export const SEARCH_DOC = doc('deck - Reddit Search', `${sTabs('deck')}<main id="main-content"><div>${SUNIT('sss001', 'Stream deck question')}${SUNIT('sss002', 'Deck <b>layout</b>', 'othersub', 3, 1)}
+  <div><faceplate-partial loading="lazy" src="${esc(SEARCH_NEXT)}"></faceplate-partial></div></div></main>`);
+export const SEARCH_P2 = `${SUNIT('sss003', 'Third deck result')}${SUNIT('sss001', 'Stream deck question')}`;
+export const SEARCH_NEW_DOC = doc('deck - Reddit Search', `${sTabs('deck')}<main>${SUNIT('sss009', 'Newest deck post')}</main>`);
+export const SEARCH_SUB_DOC = doc('deck - Reddit Search', `${sTabs('deck')}<main>${SUNIT('sss010', 'Deck in testsub')}</main>`);
+export const SEARCH_EMPTY_DOC = doc('zzz - Reddit Search', `${sTabs('zzz')}<main><p>No results</p></main>`);

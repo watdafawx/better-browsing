@@ -5,7 +5,9 @@
               media: null | { ratio, w, h, blurred, items: [{ type: 'image', url, preview, srcset, w, h }],
                               video: null | { hls, poster, mp4, captions }, embed: null | { src, provider } } }
    kind: text | link | image | gallery | video | embed (a link post with a provider player). `type` keeps Reddit's
-   own post-type (multi_media, crosspost, …) for anything not mapped yet. */
+   own post-type (multi_media, crosspost, …) for anything not mapped yet.
+   lite: a search result (title, sub, author, counts only: no media, no text, vote state unknown).
+   Comment (profiles) = the same fields plus { kind: 'comment', postTitle, postPermalink, replyTo }; no media. */
 (() => {
   const RBE = globalThis.RBE;
   const fast = RBE.fast || (RBE.fast = {});
@@ -61,11 +63,30 @@
         title: str(raw.title), permalink, url: str(raw.url), domain: str(raw.domain),
         created: time(raw.created), score: num(raw.score), comments: num(raw.comments), ratio: num(raw.ratio),
         nsfw: !!raw.nsfw, spoiler: !!raw.spoiler, joined: !!raw.joined, vote: raw.vote === 1 || raw.vote === -1 ? raw.vote : 0,
-        rec: str(raw.rec), flair: str(raw.flair), text: str(raw.text),
+        rec: str(raw.rec), flair: str(raw.flair), text: str(raw.text), lite: !!raw.lite,
         media
       };
     } catch { return null; }
   }
 
-  fast.model = { post, time, aspect, pickSrcset, ID };
+  // A profile comment: kind 'comment', listed with posts on a profile. permalink is the comment in its thread
+  // (?context=3), postPermalink the thread itself (what the viewer opens).
+  const CID = /^t1_[a-z0-9]{1,16}$/i;
+  function comment(raw) {
+    try {
+      if (!raw || !CID.test(str(raw.id))) return null;
+      const permalink = str(raw.permalink), postPermalink = str(raw.postPermalink);
+      if (!permalink.startsWith('/') || !postPermalink.startsWith('/')) return null;
+      return {
+        id: raw.id, kind: 'comment', type: 'comment',
+        sub: str(raw.sub), subName: str(raw.subName), subIcon: str(raw.subIcon), subId: '', author: str(raw.author), authorId: str(raw.authorId),
+        title: str(raw.postTitle), postTitle: str(raw.postTitle), permalink, postPermalink, url: '', domain: '',
+        created: time(raw.created), score: num(raw.score), comments: 0, ratio: 0, replyTo: str(raw.replyTo),
+        nsfw: false, spoiler: false, joined: false, vote: raw.vote === 1 || raw.vote === -1 ? raw.vote : 0, rec: '', flair: '',
+        text: str(raw.text), media: null
+      };
+    } catch { return null; }
+  }
+
+  fast.model = { post, comment, time, aspect, pickSrcset, ID, CID };
 })();

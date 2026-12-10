@@ -5,11 +5,15 @@
 // URLs, writes (vote, save, hide + Undo, join) replay the shape Reddit's page was seen sending, with rollback on failure;
 // in-app navigation (sub links, sorts, Back to the exact pixel with no request), a learned reload partial keeps the sub
 // header, streamed documents, the lightbox paging through our list, keys, every escape hatch, and a drifting route
-// handed back to Reddit. Run: npm run test:reddit:fast
+// handed back to Reddit. M2: profiles (header, tabs, posts and comments in one list, paging, the comment opening its
+// thread / its context) and search (the top bar, lite results, voting one, sorts, Back, in a sub, no results, a landed
+// search page with 0 first-page requests); a profile that fails goes to Reddit alone and the route stays ours.
+// Run: npm run test:reddit:fast
 import { chromium, firefox } from 'playwright';
 import path from 'path';
 import fs from 'fs';
-import { HOME_DOC, HOME_NEXT, HOME_NEXT2, HOME_P2, HOME_P3, HOME_RELOAD, RELOAD_P1, SUB_DOC, SUB_RELOAD, SUB_RELOAD_P, SUB_NEXT, NOFEED_DOC, STREAM_DOC } from './lib/reddit-fixtures.mjs';
+import { HOME_DOC, HOME_NEXT, HOME_NEXT2, HOME_P2, HOME_P3, HOME_RELOAD, RELOAD_P1, SUB_DOC, SUB_RELOAD, SUB_RELOAD_P, SUB_NEXT, NOFEED_DOC, STREAM_DOC,
+  USER_DOC, USER_NEXT, USER_P2, USER_POSTS_DOC, SEARCH_DOC, SEARCH_NEXT, SEARCH_P2, SEARCH_NEW_DOC, SEARCH_SUB_DOC, SEARCH_EMPTY_DOC } from './lib/reddit-fixtures.mjs';
 
 const usFile = path.resolve(process.argv[2] || process.env.US_FILE || 'dist/better-browsing-reddit.user.js');
 if (!fs.existsSync(usFile)) { console.log('FAIL userscript built: ' + usFile + ' missing (npm run build)'); process.exit(1); }
@@ -47,6 +51,14 @@ async function serve(route) {
   if (rel === SUB_NEXT) return html(HOME_P3);
   if (rel === '/r/streamsub/') return html(STREAM_DOC);
   if (rel === '/r/broken/') return html(NOFEED_DOC);
+  if (/^\/user\/(tester|some_author)\/(\?rbe=native)?$/.test(rel)) return html(USER_DOC);
+  if (/^\/user\/(tester|some_author)\/submitted\/$/.test(rel)) return html(USER_POSTS_DOC);
+  if (rel === USER_NEXT) return html(USER_P2);
+  if (/^\/user\/ghost\//.test(rel)) return html(NOFEED_DOC, 404);
+  if (rel === SEARCH_NEXT) return html(SEARCH_P2);
+  if (u.pathname === '/r/testsub/search/' && u.searchParams.get('q') === 'deck') return html(SEARCH_SUB_DOC);
+  if (u.pathname === '/search/' && u.searchParams.get('q') === 'zzz') return html(SEARCH_EMPTY_DOC);
+  if (u.pathname === '/search/' && u.searchParams.get('q') === 'deck') return html(u.searchParams.get('sort') === 'new' ? SEARCH_NEW_DOC : SEARCH_DOC);
   return html('not found', 404);
 }
 
@@ -231,6 +243,93 @@ try {
   });
   check('keys: j moves the selection; Space and digits pass through; other letters never reach Reddit', keys.j && keys.moved && !keys.space && !keys.digit && keys.letter, keys);
 
+  // ---------- M2: a profile from an author link ----------
+  await E(() => scrollTo(0, 0));
+  await page.waitForTimeout(200);
+  i = mark();
+  await E(() => document.querySelector('rbe-fast').shadowRoot.querySelector('.card[data-id="t3_aaa001"] a[href="/user/some_author/"]').click());
+  await page.waitForFunction(() => location.pathname === '/user/some_author/' && document.querySelector('rbe-fast').shadowRoot.querySelector('.card[data-id="t1_c2"]'), null, { timeout: 5000 }).catch(() => {});
+  await page.waitForTimeout(300);
+  const prof = await E(() => { const s = document.querySelector('rbe-fast').shadowRoot; const c1 = s.querySelector('.card[data-id="t1_c1"]');
+    return { attr: document.documentElement.getAttribute('data-rbe-fast'), h1: s.querySelector('.subhdr h1')?.textContent, meta: [...s.querySelectorAll('.subhdr .meta')].map(e => e.textContent).join('|'),
+      desc: s.querySelector('.subhdr .desc')?.textContent, tabs: [...s.querySelectorAll('.sorts .chip')].map(e => e.textContent + (e.classList.contains('on') ? '*' : '')).join(','),
+      ids: [...s.querySelectorAll('.card')].map(c => c.dataset.id), pt: c1?.querySelector('.hd .pt')?.textContent, strong: c1?.querySelectorAll('.tx strong').length, script: c1?.querySelectorAll('script').length,
+      by: c1?.querySelector('.hd.by')?.textContent, pts: c1?.querySelector('.act')?.textContent, title: document.title }; });
+  check('profile: an author link opens it in place, one request for its document', await alive() && since(i)[0]?.url === '/user/some_author/' && docs(since(i)).length === 1 && prof.attr === 'user', { reqs: since(i), prof });
+  check('profile: header (name, u/, karma, contributions, since, description) and Overview/Posts/Comments tabs',
+    prof.h1 === 'Test Person' && /u\/tester/.test(prof.meta) && /karma/.test(prof.meta) && /contributions/.test(prof.meta) && /since/.test(prof.meta) && prof.desc === 'I test things' && prof.tabs === 'Overview*,Posts,Comments', prof);
+  check('profile: posts and comments in Reddit\'s order; a comment shows its thread, who it replied to, a sanitized body, points',
+    prof.ids.slice(0, 3).join() === 't3_uuu001,t1_c1,t1_c2' && prof.pt === 'Thread ppp001' && prof.strong === 1 && !prof.script && /tester.*replied to.*other_user/.test(prof.by) && /7 points/.test(prof.pts) && !(await E(() => window.__pwned)), prof);
+  for (let n = 0; n < 20 && !(await E(() => !!document.querySelector('rbe-fast').shadowRoot.querySelector('.card[data-id="t1_c3"]'))); n++) { await E(() => scrollTo(0, document.documentElement.scrollHeight)); await page.waitForTimeout(150); }
+  check('profile: paging with Reddit\'s profile load-after URL', since(i).some(x => x.url === USER_NEXT) && (await E(() => RBE.fast.state())).posts === 5, { reqs: since(i), st: await E(() => RBE.fast.state()) });
+  await E(() => scrollTo(0, 0));
+  await page.waitForTimeout(150);
+  i = mark();
+  await E(() => document.querySelector('rbe-fast').shadowRoot.querySelector('.card[data-id="t1_c1"] .hd .pt').click());
+  await page.waitForTimeout(400);
+  const vThread = { open: await E(() => !!(RBE.viewerOpen && RBE.viewerOpen())), reqs: since(i).map(x => x.url) };
+  await E(() => RBE.closeViewer && RBE.closeViewer(true));
+  await page.waitForTimeout(200);
+  i = mark();
+  await E(() => document.querySelector('rbe-fast').shadowRoot.querySelector('.card[data-id="t1_c1"] [data-act=context]').click());
+  await page.waitForTimeout(400);
+  const vCtx = { open: await E(() => !!(RBE.viewerOpen && RBE.viewerOpen())), reqs: since(i).map(x => x.url) };
+  await E(() => RBE.closeViewer && RBE.closeViewer(true));
+  await page.waitForTimeout(200);
+  check('profile comment: the card opens its thread in the viewer, Context the comment itself', vThread.open && vThread.reqs.some(u => u.startsWith('/r/testsub/comments/ppp001/a_title.json')) &&
+    vCtx.open && vCtx.reqs.some(u => u.startsWith('/r/testsub/comments/ppp001/comment/c1.json')), { vThread, vCtx });
+  const wBefore = writes.length;
+  i = mark();
+  await page.locator(`${shadow} .sorts .chip`, { hasText: 'Posts' }).click();
+  await page.waitForFunction(() => location.pathname === '/user/some_author/submitted/', null, { timeout: 5000 }).catch(() => {});
+  await page.waitForTimeout(300);
+  const ptab = await E(() => { const s = document.querySelector('rbe-fast').shadowRoot; return { ids: [...s.querySelectorAll('.card')].map(c => c.dataset.id), on: s.querySelector('.sorts .chip.on')?.textContent }; });
+  check('profile tab: Posts in place, one request, posts only', await alive() && since(i)[0]?.url === '/user/some_author/submitted/' && ptab.ids.join() === 't3_uuu001,t3_uuu002' && ptab.on === 'Posts' && writes.length === wBefore, { reqs: since(i), ptab });
+
+  // ---------- M2: search from the top bar ----------
+  i = mark();
+  await page.locator(`${shadow} .search input`).fill('deck');
+  await page.locator(`${shadow} .search input`).press('Enter');
+  await page.waitForFunction(() => location.pathname === '/search/' && document.querySelector('rbe-fast').shadowRoot.querySelector('.card[data-id="t3_sss003"]'), null, { timeout: 5000 }).catch(() => {});
+  await page.waitForTimeout(200);
+  const srch = await E(() => { const s = document.querySelector('rbe-fast').shadowRoot; const c = s.querySelector('.card[data-id="t3_sss002"]');
+    return { url: location.pathname + location.search, attr: document.documentElement.getAttribute('data-rbe-fast'), h1: s.querySelector('.qhdr h1')?.textContent, q: s.querySelector('.search input').value,
+      ids: [...s.querySelectorAll('.card')].map(c => c.dataset.id), title: c?.querySelector('.ti')?.textContent, sub: c?.querySelector('.hd .sub')?.textContent, by: c?.querySelector('.hd a[href^="/user/"]')?.textContent,
+      n: c?.querySelector('.vote .n')?.textContent, com: c?.querySelector('[data-act=open].pill')?.textContent, chips: [...s.querySelectorAll('.sorts .chip.on')].map(e => e.textContent).join() }; });
+  check('search: the top bar searches posts in place (no page load), one document request, then Reddit\'s cursor partial',
+    await alive() && srch.url === '/search/?q=deck&type=posts' && srch.attr === 'search' && docs(since(i)).length === 1 && since(i).some(x => x.url === SEARCH_NEXT), { reqs: since(i), srch });
+  check('search: results read from Reddit\'s units (title as text, sub, author, votes, comments), the dupe on page 2 dropped',
+    srch.ids.join() === 't3_sss001,t3_sss002,t3_sss003' && srch.title === 'Deck <b>layout</b>' && srch.sub === 'r/othersub' && srch.by === 'u/poster_sss002' && srch.n === '3' && /1/.test(srch.com) && srch.h1 === 'Results for “deck”' && srch.q === 'deck' && srch.chips === 'Relevance', srch);
+  await card('sss001').locator('[data-act=up]').click();
+  await page.waitForTimeout(300);
+  const ws = writes.at(-1);
+  check('search: voting a result sends Reddit\'s vote shape for its id', ws && ws.operation === 'UpdatePostVoteState' && ws.variables.input.postId === 't3_sss001' && ws.variables.input.voteState === 'UP', ws);
+  await card('sss001').locator('[data-act=up]').click();
+  await page.waitForTimeout(300);
+  i = mark();
+  await page.locator(`${shadow} .sorts .chip`, { hasText: 'New' }).click();
+  await page.waitForFunction(() => document.querySelector('rbe-fast').shadowRoot.querySelector('.card[data-id="t3_sss009"]'), null, { timeout: 5000 }).catch(() => {});
+  check('search sort: New in place, one request', await alive() && (await E(() => location.search)) === '?q=deck&type=posts&sort=new' && docs(since(i)).length === 1 && await card('sss009').count() === 1, since(i));
+  i = mark();
+  await page.goBack(); await page.waitForTimeout(300);
+  check('search: Back to the relevance results with no request', await alive() && await card('sss003').count() === 1 && since(i).length === 0, since(i));
+  await E(() => RBE.fast.go('/r/testsub/'));
+  await page.waitForTimeout(300);
+  i = mark();
+  await page.locator(`${shadow} .search input`).fill('deck');
+  await page.locator(`${shadow} .search input`).press('Enter');
+  await page.waitForFunction(() => document.querySelector('rbe-fast').shadowRoot.querySelector('.card[data-id="t3_sss010"]'), null, { timeout: 5000 }).catch(() => {});
+  const inSub = await E(() => ({ url: location.pathname + location.search, meta: document.querySelector('rbe-fast').shadowRoot.querySelector('.qhdr .meta')?.textContent }));
+  check('search in a sub: stays in it (/r/testsub/search/ restrict_sr), says so', inSub.url === '/r/testsub/search/?q=deck&restrict_sr=1&type=posts' && /in r\/testsub/.test(inSub.meta) && await alive(), inSub);
+  await E(() => RBE.fast.go('/search/?q=zzz&type=posts'));
+  await page.waitForTimeout(400);
+  const none = await E(() => ({ foot: document.querySelector('rbe-fast').shadowRoot.querySelector('.foot').textContent, broken: sessionStorage.getItem('rbe-fast-broken') }));
+  check('search: no results says so; nothing marked broken', /No results/.test(none.foot) && !none.broken && await alive(), none);
+  await E(() => RBE.fast.go('/'));
+  await page.waitForTimeout(300);
+  const rn = await E(() => ({ has: !!window.navigation, n: window.__redditNav }));
+  check('Reddit\'s router (a navigate listener) never sees Fast UI\'s navigations or Back', !rn.has || rn.n === 0, rn);
+
   // ---------- escape hatches ----------
   await page.locator(`${shadow} [data-act=native]`).click();
   await page.waitForTimeout(300);
@@ -254,13 +353,29 @@ try {
   await page.waitForFunction(() => document.querySelector('rbe-fast')?.shadowRoot?.querySelector('.card'), null, { timeout: 5000 }).catch(() => {});
   check('?rbe=native: Reddit\'s page for this load; the pill drops the parameter and comes back', q.attr === 'native' && q.pill && (await E(() => document.documentElement.getAttribute('data-rbe-fast'))) === 'home', q);
 
+  // ---------- M2: a landed search page, a profile Reddit has no feed for ----------
+  i = mark();
+  await page.goto('https://www.reddit.com/search/?q=deck&type=posts&cId=abc-123');
+  await page.waitForFunction(() => document.querySelector('rbe-fast')?.shadowRoot?.querySelector('.card[data-id="t3_sss003"]'), null, { timeout: 5000 }).catch(() => {});
+  check('landed search: mounted, the first page from the document (only Reddit\'s cursor partial follows)', await card('sss001').count() === 1 &&
+    since(i).filter(x => !x.url.startsWith('/svc/')).length === 1 && since(i).filter(x => x.url.startsWith('/svc/')).every(x => x.url === SEARCH_NEXT), since(i));
+  await E(() => { window.__alive = 1; });
+  await E(() => RBE.fast.go('/user/ghost/'));
+  await page.waitForURL(/\/user\/ghost\/\?rbe=native/, { timeout: 5000 }).catch(() => {});
+  await page.waitForTimeout(300);
+  const ghost = await E(() => ({ url: location.pathname + location.search, attr: document.documentElement.getAttribute('data-rbe-fast'), broken: sessionStorage.getItem('rbe-fast-broken') }));
+  check('a failing profile (404): Reddit\'s own page for it alone, the route stays ours', ghost.url === '/user/ghost/?rbe=native' && ghost.attr === 'native' && !/user/.test(ghost.broken || ''), ghost);
+  await page.goto('https://www.reddit.com/user/tester/');
+  await page.waitForFunction(() => document.querySelector('rbe-fast')?.shadowRoot?.querySelector('.card[data-id="t1_c1"]'), null, { timeout: 5000 }).catch(() => {});
+  check('landed profile: mounted after that (escape was for one load only)', await E(() => document.documentElement.getAttribute('data-rbe-fast')) === 'user', null);
+
   // ---------- a route that drifts goes back to Reddit ----------
   await page.goto('https://www.reddit.com/r/broken/');
   await page.waitForFunction(() => /sub/.test(sessionStorage.getItem('rbe-fast-broken') || ''), null, { timeout: 8000 }).catch(() => {});
   await page.waitForLoadState('domcontentloaded');
   await page.waitForTimeout(500);
   const dr = await E(() => ({ broken: sessionStorage.getItem('rbe-fast-broken'), attr: document.documentElement.getAttribute('data-rbe-fast') }));
-  check('drift: a sub document without a feed marks the route broken and shows Reddit\'s page', /shreddit-feed/.test(dr.broken || '') && dr.attr === null, dr);
+  check('drift: a sub document without a feed marks the route broken and shows Reddit\'s page', /no feed/.test(dr.broken || '') && dr.attr === null, dr);
 
   // ---------- the rule ----------
   const json = reqs.filter(x => /^\/(r\/[^/]+\/)?((best|hot|new|top|rising|controversial)\/?)?\.json|^\/(r\/[^/]+\/)?(best|hot|new|top|rising)\.json|\/api\/info|\/by_id\//.test(x.url));

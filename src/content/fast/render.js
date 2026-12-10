@@ -10,6 +10,7 @@
   const fast = RBE.fast || (RBE.fast = {});
   const h = (...a) => RBE.h(...a);
 
+  const userPath = name => '/user/' + encodeURIComponent(String(name || '').replace(/^u\//i, '')) + '/';
   const subPath = name => '/r/' + encodeURIComponent(String(name || '').replace(/^r\//i, '')) + '/';
   const hue = s => { let n = 0; for (const ch of s || '') n = (n * 31 + ch.charCodeAt(0)) >>> 0; return n % 360; };
   const httpsImg = u => (u && /^https:\/\/[^/]*(redd\.it|redditstatic\.com|redditmedia\.com)\//.test(u) ? u : '');
@@ -57,6 +58,7 @@
   }
   function estimate(p, ctx) {
     if (ctx.state.hidden.has(p.id)) return 56;
+    if (p.kind === 'comment') return 70 + Math.min(9.2 * 21, Math.ceil(p.text.replace(/<[^>]+>/g, '').length / Math.max(20, (ctx.colW - 28) / 8)) * 21) + 40;
     const perLine = Math.max(20, Math.floor((ctx.colW - 28) / 9.5));
     const lines = Math.min(6, Math.ceil((p.title.length || 1) / perLine));
     const media = mediaH(p, ctx);
@@ -126,7 +128,31 @@
       RBE.settings.embedLink !== false ? h('button', { class: 'pill', 'data-act': 'discord', title: 'Copy link for Discord' }, '🔗 Discord') : null);
   }
 
+  // A profile comment: where it was said, the body, its score; the card opens the thread, Context the comment in it
+  function commentCard(c, ctx) {
+    const tx = h('div', { class: 'tx' });
+    tx.innerHTML = RBE.sanitize(c.text);
+    const user = n => h('a', { href: userPath(n), 'data-go': '' }, 'u/' + n);
+    return h('article', { class: 'card cmt' + (ctx.state.seen.has(c.id) ? ' seen' : ''), 'data-id': c.id },
+      h('div', { class: 'hd' },
+        c.subName ? icon(c.subName, c.subIcon) : null,
+        c.subName ? h('a', { class: 'sub', href: subPath(c.subName), 'data-go': '' }, c.sub) : null,
+        c.subName ? h('span', { class: 'dot' }) : null,
+        h('a', { class: 'pt', href: c.postPermalink, 'data-act': 'open', dir: 'auto' }, c.postTitle || 'thread')),
+      h('div', { class: 'hd by' },
+        c.author ? user(c.author) : null,
+        c.replyTo ? h('span', null, 'replied to') : null,
+        c.replyTo ? user(c.replyTo) : null,
+        h('span', { class: 'dot' }),
+        h('time', { title: c.created ? new Date(c.created).toLocaleString() : '' }, ago(c.created))),
+      tx,
+      h('div', { class: 'act' },
+        h('span', { class: 'pill' }, RBE.num(c.score) + (Math.abs(c.score) === 1 ? ' point' : ' points')),
+        h('a', { class: 'pill', href: c.permalink, 'data-act': 'context', title: 'This comment in its thread' }, 'Context')));
+  }
+
   function card(p, ctx) {
+    if (p.kind === 'comment') return commentCard(p, ctx);
     if (ctx.state.hidden.has(p.id)) {
       return h('article', { class: 'card', 'data-id': p.id },
         h('div', { class: 'hiddenrow' }, h('span', null, 'Post hidden'), h('button', { class: 'pill', 'data-act': 'unhide' }, 'Undo')));
@@ -136,7 +162,7 @@
       onSub ? null : icon(p.subName, p.subIcon),
       onSub ? null : h('a', { class: 'sub', href: subPath(p.subName), 'data-go': '' }, p.sub || 'r/' + p.subName),
       onSub ? null : h('span', { class: 'dot' }),
-      p.author ? h('a', { href: '/user/' + encodeURIComponent(p.author) + '/' }, 'u/' + p.author) : null,
+      p.author ? h('a', { href: userPath(p.author), 'data-go': '' }, 'u/' + p.author) : null,
       h('span', { class: 'dot' }),
       h('time', { title: p.created ? new Date(p.created).toLocaleString() : '' }, ago(p.created)),
       p.nsfw ? h('span', { class: 'tag nsfw' }, 'NSFW') : null,
@@ -179,5 +205,5 @@
       over_18: p.nsfw, spoiler: p.spoiler, selftext_html: p.text || '', url: p.url, domain: p.domain };
   }
 
-  fast.render = { card, actions, mediaH, estimate, icon, ago, lbItems, lbData, subPath };
+  fast.render = { card, actions, mediaH, estimate, icon, ago, lbItems, lbData, subPath, userPath };
 })();
