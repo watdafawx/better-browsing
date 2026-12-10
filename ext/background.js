@@ -51,13 +51,14 @@
     reddit: { ids: [], build: () => [] },
     instagram: { ids: [], build: () => [] }
   };
-  // Always-on verified telemetry & ad endpoints for Reddit (3001..3005) and Instagram (4001..4002)
+  // Always-on verified telemetry & ad endpoints for Reddit (3001..3006) and Instagram (4001..4002)
   const NOISE_RULES = [
     blockRule(3001, '||id.rlcdn.com/', ['reddit.com']),
     blockRule(3002, '||pi.reddit.com/', ['reddit.com']),
     blockRule(3003, '||w3-reporting.reddit.com/', ['reddit.com']),
     blockRule(3004, '||www.reddit.com/svc/events', ['reddit.com']),
     blockRule(3005, '||www.redditstatic.com/shreddit/sentry-', ['reddit.com'], ['script']),
+    blockRule(3006, '||www.reddit.com/svc/shreddit/events', ['reddit.com']),   // 3004 does not match this path (seen 18x on one home load, 2026-12-10)
     blockRule(4001, '||graph.instagram.com/logging_client_events', ['instagram.com']),
     blockRule(4002, '||www.instagram.com/ads/igwww_ads_graphql', ['instagram.com'])
   ];

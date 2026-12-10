@@ -112,6 +112,7 @@
   const ALLOWED = new Set(['A', 'P', 'BR', 'HR', 'EM', 'STRONG', 'B', 'I', 'U', 'S', 'DEL', 'SUP', 'SUB', 'CODE', 'PRE',
     'BLOCKQUOTE', 'UL', 'OL', 'LI', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'TABLE', 'THEAD', 'TBODY', 'TR', 'TH', 'TD',
     'SPAN', 'DIV', 'IMG', 'FIGURE', 'FIGCAPTION']);
+  const DROP = new Set(['SCRIPT', 'STYLE', 'TEMPLATE', 'NOSCRIPT', 'IFRAME', 'OBJECT', 'EMBED', 'TEXTAREA', 'SELECT', 'TITLE']);
   const IMG_HOST = /^https:\/\/(i\.redd\.it|preview\.redd\.it|external-preview\.redd\.it|i\.imgur\.com|media\.giphy\.com|i\.giphy\.com)\//i;
   // One inert document reused for every call (no scripts run, no images load) instead of a
   // new DOMParser document per comment.
@@ -130,6 +131,7 @@
     // One element at a time. A tag outside the list is unwrapped and its moved children are cleaned
     // in turn (snapshotting node.children before the loop skipped them: <font><img onerror></font>).
     const clean = c => {
+      if (DROP.has(c.tagName)) { c.remove(); return; }   // their text is code/markup, not content: never unwrap it
       if (!ALLOWED.has(c.tagName)) { const kids = [...c.children]; c.replaceWith(...c.childNodes); kids.forEach(clean); return; }
       for (const a of [...c.attributes]) {
         const n = a.name.toLowerCase();

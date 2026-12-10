@@ -4,6 +4,16 @@ Split out of [CLAUDE.md](../../CLAUDE.md), which holds the commands and rules ev
 
 ## Reddit (`src/`)
 
+### Reddit Fast UI engine (Milestone 0: no UI yet)
+
+Design: [FAST-UI-PLAN.md](../../FAST-UI-PLAN.md). `src/main-world-api.js` (page world, after `main-world.js`) and `src/content/fast/` model.js, parse.js, api.js (after `media.js`). Nothing calls them yet; `npm run test:reddit:api`.
+
+- **The rule: same requests as Reddit.** Feeds come only from the route's HTML document and the `load-after` / `reload-url` fragments Reddit wrote into it. Never a JSON listing or `info.json` for a feed, never a `/svc/shreddit/` URL we built. `RBE.fast.api.allowed()` refuses anything else (and `/r/x.json`: names have no dots).
+- **parse.js reads attributes and media markup only** (`<shreddit-post>` attributes, `img[width][height]`, gallery `li[slot^="page-"]`, the box's `aspect-ratio`, `shreddit-player`, `shreddit-embed[html]`, `shreddit-blurred-container [slot="revealed"]`), in an inert `<template>` for fetched HTML (no scripts, no upgrades, no image loads). Ads (`shreddit-ad-post`, `promoted`) are dropped; nested posts (crosspost previews) are skipped. `post.text` is raw HTML: run it through `RBE.sanitize` before showing it.
+- **api.js**: `landed()` (0 requests), `first(route)` (landed doc, else learned `reload-url` in `localStorage['rbe-ops-v1']`, else the route document; a stale reload-url is forgotten and never trips the route's breaker), `page(url)`. Never throws; `{ok, kind, …}`. Breaker per source: 400/403/404 and the schema guard (posts without id/permalink, a document without `shreddit-feed`) open it, so do five transient failures; 401 is `auth`; a 429 pauses every call until Retry-After and never trips. One request in flight per source.
+- **main-world-api.js** learns the *shape* of write POSTs Reddit sends (`/svc/shreddit/graphql` by operation, `/api/vote|save|hide|subscribe…`) into `localStorage['rbe-writes-v1']`: ids → `{id}`, token/csrf/modhash keys → `{token}`, free strings → `{str}`, header names only. Keep it that way: no secret value is ever stored (the test checks).
+- `RBE.sanitize` drops `script`/`style`/`template`/`noscript`/`iframe`/… *with their contents* (unwrapping them left code as text).
+
 **Load order** is the `content_scripts` list in `manifest.base.json`. Every content script is an IIFE that hangs its API on the shared `RBE` global created in `defaults.js`. Later files may call earlier ones at load time; calls the other way must happen at runtime (for example `RBE.openLightbox?.()`).
 
 **Settings**: `storage.sync` key `settings` (merged over `RBE.DEFAULTS`), plus `storage.local` key `customCss`. `core.js` keeps `RBE.settings` current and calls every `RBE.onSettings(fn)` subscriber on load and on change. Code that writes settings reads `settings` from sync, changes it, and writes it back (see `patch()` in `quickbar.js`).

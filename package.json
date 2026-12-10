@@ -1,6 +1,6 @@
 {
   "name": "better-browsing",
-  "version": "1.3.35",
+  "version": "1.3.36",
   "userscriptRevision": {
     "reddit": 0,
     "instagram": 0,
@@ -21,6 +21,7 @@
     "test:instagram": "node build.js && node test/instagram-offline.mjs",
     "test:x": "node build.js && node test/x-offline.mjs",
     "test:x:api": "node build.js && node test/x-api-offline.mjs",
+    "test:reddit:api": "node build.js && node test/reddit-fast-api-offline.mjs",
     "test:x:fast": "node build.js && node test/x-fast-home-offline.mjs",
     "test:x:overlay": "node build.js && node test/x-fast-overlay-offline.mjs",
     "test:x:m4": "node build.js && node test/x-fast-m4-offline.mjs",
