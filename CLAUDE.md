@@ -17,6 +17,7 @@ in its doc (or a new doc + row), not in this file.
 | Reddit | `src/` | [reddit.md](docs/agents/reddit.md) |
 | X, X Fast UI | `x/` | [x.md](docs/agents/x.md) |
 | Pinterest, Pinterest Fast UI | `pinterest/` | [pinterest.md](docs/agents/pinterest.md) |
+| Live checks in the user's Chrome (Browser MCP), how Chrome picks up a build, the test subreddit, capturing Reddit's requests | any site change | [live-testing.md](docs/agents/live-testing.md) |
 
 ## Commands
 
@@ -39,7 +40,7 @@ in its doc (or a new doc + row), not in this file.
 ## Rules
 
 - Edit the sources only. `dist/` is generated and gitignored.
-- Never send automated traffic to live Reddit, Instagram or X from tests. Reddit blocks headless browsers; don't spoof user agents or otherwise get around that. Extend the fixtures in the site's test instead.
+- Test scripts never send traffic to live Reddit, Instagram, X or Pinterest. Reddit blocks headless browsers; don't spoof user agents or otherwise get around that. Extend the fixtures in the site's test instead. This is about scripts only. Checking a change by hand in the user's own logged-in Chrome through Browser MCP is the main check for a site change, and writes are fine on the test subreddit r/foxywoxy: see [live-testing.md](docs/agents/live-testing.md).
 - Each part's `manifest.base.json` is its script list (load order: the `world: "MAIN"` entry first, then content scripts and CSS) and its `version`. A change to a part bumps that part's version (and so its script's and the combined one's); Reddit's goes in `manifest.base.json` and `package.json` together. A new content script only needs adding to its manifest.
 
 ## Instagram (`instagram/`)
