@@ -14,6 +14,10 @@
      RBE.fast.api.pausedFor()           ms left of a 429 pause
      RBE.fast.api.learned()             localStorage['rbe-ops-v1']: { v, reload: { '<route key>': url } }
      RBE.fast.api.writes()              localStorage['rbe-writes-v1']: request shapes main-world-api.js learned
+     RBE.fast.api.communities(opts)     the joined communities for the rail: Reddit's own left-nav partial (its signed URL
+                                        from the landed page, a request Reddit's page sends on every load), at most once
+                                        per 15 min, cached in localStorage['rbe-fast-communities']; resolves the list or null
+     RBE.fast.api.setJoined(sub, on)    keep that cache right after a join / leave of ours
    One request in flight per source; a 429 pauses every call until Retry-After (else 30 s) and never trips a breaker. */
 (() => {
   const RBE = globalThis.RBE;
@@ -172,7 +176,42 @@
     return page(routeUrl, opts);
   }
 
-  fast.api = { page, first, landed, allowed, routeKey, breaker, getDrift: () => drift.slice(), pausedFor, learned, writes, _fetchHtml: fetchHtml };
+  // ---------- joined communities (rail) ----------
+  const COMM_KEY = 'rbe-fast-communities';
+  const COMM_TTL = 15 * 60 * 1000;
+  const commCache = () => { const v = readJson(COMM_KEY); return v && v.v === 1 && Array.isArray(v.list) ? v : null; };
+  const commSave = list => { try { localStorage.setItem(COMM_KEY, JSON.stringify({ v: 1, at: Date.now(), list })); } catch {} };
+  let commRun = null;
+  function communities(opts = {}) {
+    const c = commCache();
+    if (c && !opts.force && Date.now() - c.at < COMM_TTL) return Promise.resolve(c.list);
+    const el = document.querySelector('faceplate-partial[src*="/common-left-nav"]');
+    const abs = el && allowed(el.getAttribute('src'));
+    if (!abs || pausedFor()) return Promise.resolve(c ? c.list : null);
+    return commRun || (commRun = serial('nav', async () => {
+      const ctl = new AbortController();
+      const timer = setTimeout(() => ctl.abort(), 15000);
+      try {
+        // Reddit's faceplate-partial asks for its partial type; a plain text/html answer leaves the sections out
+        const r = await pageFetch(abs, { credentials: 'include', headers: { Accept: 'text/vnd.reddit.partial+html, text/html;q=0.9' }, signal: ctl.signal });
+        if (r.status === 429) { pausedUntil = Date.now() + Math.min(Math.max(Number(r.headers.get('retry-after')) || 30, 1), 300) * 1000; return c ? c.list : null; }
+        const list = r.ok ? P().communities(await r.text()) : null;
+        if (!list) return c ? c.list : null;
+        commSave(list);
+        return list;
+      } catch { return c ? c.list : null; } finally { clearTimeout(timer); commRun = null; }
+    }));
+  }
+  function setJoined(sub, on) {
+    const c = commCache();
+    if (!c || !sub || !sub.name) return;
+    const k = sub.name.toLowerCase();
+    const list = c.list.filter(x => x.n.toLowerCase() !== k);
+    if (on) list.push({ n: sub.name, id: sub.id || '', fav: false, i: sub.icon || '' });
+    try { localStorage.setItem(COMM_KEY, JSON.stringify({ v: 1, at: c.at, list })); } catch {}
+  }
+
+  fast.api = { page, first, landed, allowed, routeKey, breaker, getDrift: () => drift.slice(), pausedFor, learned, writes, communities, setJoined, _fetchHtml: fetchHtml };
 })();
 
 // main-world-api.js announces each write request shape it learns once (the user voted/saved/joined by hand)

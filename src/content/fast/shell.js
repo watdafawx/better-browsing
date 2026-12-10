@@ -267,15 +267,26 @@
     ].filter(Boolean);
   }
   const activeTab = u => (u === '/' ? route.key === 'home' : route.key === 'sub' && ('/r/' + route.sub.toLowerCase() + '/') === u);
+  // joined communities (Reddit's own left-nav partial, cached by fast.api); favourites first, then A–Z
+  let comms = null;
+  const COMM_OPEN = 'rbe-fast-rail-comm';
+  const commOpen = () => { try { return localStorage.getItem(COMM_OPEN) !== '0'; } catch { return true; } };
+  function loadComms(force) {
+    fast.api.communities({ force }).then(l => { if (l) { comms = l; if (mounted) rail(); } });
+  }
   function rail() {
     if (!ui.rail) return;
-    const item = (u, label, icon, on) => h('a', { class: 'ri' + (on ? ' on' : ''), href: u, 'data-go': '' }, icon, label);
+    const item = (u, label, icon, on, fav) => h('a', { class: 'ri' + (on ? ' on' : ''), href: u, 'data-go': '' }, icon, h('span', { class: 'rn' }, label), fav ? h('span', { class: 'fav', title: 'Favourite' }, '★') : null);
     const cur = route.key === 'sub' ? route.sub.toLowerCase() : '';
+    const cs = comms ? comms.slice().sort((a, b) => (b.fav - a.fav) || a.n.localeCompare(b.n, undefined, { sensitivity: 'base' })) : [];
+    const open = commOpen();
     ui.rail.replaceChildren(
       item('/', 'Home', h('span', { class: 'ic' }, '⌂'), route.key === 'home'),
       item('/r/popular/', 'Popular', h('span', { class: 'ic' }, '↗'), cur === 'popular'),
       recent().length ? h('h4', null, 'Recent') : null,
-      ...recent().map(x => item('/r/' + x.n + '/', 'r/' + x.n, R().icon(x.n, x.i), cur === x.n.toLowerCase())));
+      ...recent().map(x => item('/r/' + x.n + '/', 'r/' + x.n, R().icon(x.n, x.i), cur === x.n.toLowerCase())),
+      cs.length ? h('button', { class: 'rh', 'data-act': 'comms', 'aria-expanded': String(open) }, h('span', null, 'Communities'), h('span', { class: 'cnt' }, cs.length + ' ' + (open ? '▾' : '▸'))) : null,
+      ...(open ? cs.map(x => item('/r/' + x.n + '/', 'r/' + x.n, R().icon(x.n, x.i), cur === x.n.toLowerCase(), x.fav)) : []));
   }
   function foot() {
     if (!ui.foot || !view) return;
@@ -476,7 +487,11 @@
     if (!r.ok) {
       s.joined = !on; header();
       if (r.why === 'unlearned') unlearned('Join a community'); else RBE.toast((on ? 'Join' : 'Leave') + ' failed: ' + r.why);
-    } else { saveSubs(); RBE.toast(on ? 'Joined r/' + s.name : 'Left r/' + s.name); }
+    } else {
+      saveSubs(); RBE.toast(on ? 'Joined r/' + s.name : 'Left r/' + s.name);
+      fast.api.setJoined(s, on);
+      if (comms) { comms = comms.filter(x => x.n.toLowerCase() !== s.name.toLowerCase()); if (on) comms.push({ n: s.name, id: s.id, fav: false, i: s.icon || '' }); rail(); }
+    }
   }
 
   // pause every video of ours but one; a pending start (hls.js still loading) is dropped too, so it cannot start later
@@ -563,6 +578,7 @@
       case 'join': return join();
       case 'retry': view.err = ''; return view.started ? loadMore() : loadFirst(view);
       case 'native': return toNative();
+      case 'comms': try { localStorage.setItem(COMM_OPEN, commOpen() ? '0' : '1'); } catch {} return rail();
       case 'settings': return RBE.openSettingsPanel && RBE.openSettingsPanel();
       case 'reveal': state.revealed.add(id); return rerender(id);
       case 'play': return playInline(cardEl.parentElement, p);
@@ -743,6 +759,7 @@
     views.set(r.url, v);
     RBE.feedSource = provider();
     showView(v, 0);
+    loadComms();
     if (thread) { log('thread', thread.url, 'over', r.url); openThread(thread); document.title = threadTitle; }
     addEventListener('resize', () => { const w = colW; measure(); if (Math.abs(w - colW) > 1 && list) { list.setRows(view.posts.map(p => ({ key: p.id, post: p })), view.heights); } }, { passive: true });
     RBE.onSettings(() => { if (!host) return; colors(); if (!RBE.settings.fastUi && document.documentElement.getAttribute('data-rbe-fast') !== 'native') { document.documentElement.removeAttribute('data-rbe-fast'); } });

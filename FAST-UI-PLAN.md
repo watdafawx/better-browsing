@@ -398,7 +398,7 @@ Popup and settings panel get a "Fast UI (beta)" section. Theme/accent reuse the 
 3. ~~Home `load-after` in the SSR HTML~~: yes; paging works live with the app blocked.
 4. Whether `reload-url` is stable across sessions (it carries no session id today) and how long a learned one works.
 5. ~~App bundle paths~~: `www.redditstatic.com/js/concat?…` (§2.3). CSS is not blocked (small; Reddit's page is hidden anyway).
-6. ~~Subreddit markup~~: confirmed the same shape (§0). Still open: where the joined-subs list sits in the left nav.
+6. ~~Subreddit markup~~: confirmed the same shape (§0). ~~Joined subs~~ (2026-12-10): the lazy `common-left-nav` partial (signed URL in the landed page), JSON on `left-nav-communities-controller[initialstatejson]`; the rail shows them (cached 15 min).
 7. ~~Profiles and search~~ (2026-12-10): a profile is a `shreddit-feed` (no `reload-url`) of `shreddit-post` and
    `shreddit-profile-comment` (`comment-id`, `href` = the comment with `?context=3`, the thread in `h2 a`, body in
    `[id$="-post-rtjson-content"]`, `shreddit-comment-action-row score vote-state`), header by `data-testid`

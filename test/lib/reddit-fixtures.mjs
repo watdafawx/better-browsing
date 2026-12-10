@@ -69,7 +69,16 @@ export const doc = (title, body) => `<!DOCTYPE html><html lang="en-US"><head><me
   if (window.navigation) navigation.addEventListener('navigate', () => { window.__redditNav++; });
   customElements.define('shreddit-post', class extends HTMLElement { connectedCallback() { window.__upgrades++; } });
 </script></body></html>`;
+// the left nav partial Reddit's page loads lazily (signed URL in the landed page); joined communities are JSON on the controller
+export const LEFTNAV = '/svc/shreddit/partial/J7VVLM/common-left-nav?data=%7B%22selectedPageType%22%3A%22home%22%7D&sig=v1.test';
+export const LEFTNAV_P = `<reddit-sidebar-nav id="left-sidebar"><div id="RECENT"><a href="/r/testsub/">r/testsub</a></div><div id="communities_section">
+  <left-nav-communities-controller class="nd:hidden" initialstatejson="${esc(JSON.stringify([
+    { __typename: 'Subreddit', id: 't5_zeta', isFavorite: false, prefixedName: 'r/zeta', styles: { icon64: 'https://styles.redditmedia.com/z.png', legacyIcon: null } },
+    { __typename: 'Subreddit', id: 't5_alpha', isFavorite: false, prefixedName: 'r/Alpha', styles: { icon64: null, legacyIcon: null } },
+    { __typename: 'Subreddit', id: 't5_fav', isFavorite: true, prefixedName: 'r/testsub', styles: { icon64: null } },
+    { __typename: 'Subreddit', id: 'x', isFavorite: false, prefixedName: 'javascript:alert(1)', styles: {} }]))}"></left-nav-communities-controller></div></reddit-sidebar-nav>`;
 export const HOME_DOC = doc('Reddit - home', `<reddit-header-large></reddit-header-large>
+  ${partial(LEFTNAV, '')}
   <shreddit-feed navigation-session-id="abcd-1234" reload-url="${HOME_RELOAD}" feed-filters-selector="#interest-feed-filters" bg-auto-refresh-time-threshold="1800">
   ${homeFeed}
   ${partial('/svc/shreddit/custom-feed-add-modal', '')}

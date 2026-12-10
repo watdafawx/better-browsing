@@ -206,5 +206,26 @@
     return root(t.content, opts);
   }
 
-  fast.parse = { html, root, record, isFeedPage };
+  // The left nav partial Reddit's page loads (common-left-nav): the joined communities are JSON on
+  // <left-nav-communities-controller initialstatejson="[{id, isFavorite, prefixedName, styles:{icon64}}…]">.
+  // → [{ n: 'name', id: 't5_…', fav, i: icon url }] or null when the markup is not there (drift)
+  function communities(text) {
+    const d = new DOMParser().parseFromString(String(text || ''), 'text/html');
+    const el = d.querySelector('left-nav-communities-controller[initialstatejson]');
+    if (!el) return null;
+    let a;
+    try { a = JSON.parse(el.getAttribute('initialstatejson')); } catch { return null; }
+    if (!Array.isArray(a)) return null;
+    const out = [], seen = new Set();
+    for (const x of a) {
+      const m = x && typeof x.prefixedName === 'string' && /^r\/([A-Za-z0-9_]{2,30})$/.exec(x.prefixedName);
+      if (!m || seen.has(m[1].toLowerCase())) continue;
+      seen.add(m[1].toLowerCase());
+      const st = x.styles || {};
+      out.push({ n: m[1], id: typeof x.id === 'string' && /^t5_[a-z0-9]+$/.test(x.id) ? x.id : '', fav: x.isFavorite === true, i: https(st.icon64 || st.legacyIcon || '') });
+    }
+    return out;
+  }
+
+  fast.parse = { html, root, record, isFeedPage, communities };
 })();

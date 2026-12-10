@@ -12,7 +12,7 @@
 import { chromium, firefox } from 'playwright';
 import path from 'path';
 import fs from 'fs';
-import { HOME_DOC, HOME_NEXT, HOME_NEXT2, HOME_P2, HOME_P3, HOME_RELOAD, RELOAD_P1, SUB_DOC, SUB_RELOAD, SUB_RELOAD_P, SUB_NEXT, NOFEED_DOC, STREAM_DOC,
+import { LEFTNAV, LEFTNAV_P, HOME_DOC, HOME_NEXT, HOME_NEXT2, HOME_P2, HOME_P3, HOME_RELOAD, RELOAD_P1, SUB_DOC, SUB_RELOAD, SUB_RELOAD_P, SUB_NEXT, NOFEED_DOC, STREAM_DOC,
   USER_DOC, USER_NEXT, USER_P2, USER_POSTS_DOC, SEARCH_DOC, SEARCH_NEXT, SEARCH_P2, SEARCH_NEW_DOC, SEARCH_SUB_DOC, SEARCH_EMPTY_DOC,
   THREAD_PATH, THREAD_DOC, THREAD_JSON } from './lib/reddit-fixtures.mjs';
 
@@ -45,6 +45,7 @@ async function serve(route) {
     if (state.failWrites) return route.fulfill({ status: 500, contentType: 'application/json', body: '{}' });
     return route.fulfill({ status: 200, contentType: 'application/json', body: '{"data":{"result":{"ok":true}}}' });
   }
+  if (rel === LEFTNAV) return route.fulfill({ status: 200, headers: { 'content-type': 'text/vnd.reddit.partial+html; charset=utf-8' }, body: LEFTNAV_P });
   if (rel === '/' || rel === '/?rbe=native') return html(HOME_DOC);
   if (rel === HOME_NEXT) return html(HOME_P2);
   if (rel === HOME_NEXT2) return html(HOME_P3);
@@ -149,7 +150,14 @@ try {
     host: getComputedStyle(document.querySelector('rbe-fast')).visibility, ids: [...document.querySelector('rbe-fast').shadowRoot.querySelectorAll('.card')].map(c => c.dataset.id) }));
   check('mount: route home, Reddit\'s page hidden, the shell visible', m.attr === 'home' && m.app === 'none' && m.host === 'visible', m);
   // the 8-post first page is shorter than the screen, so the next page follows at once, as on Reddit
-  check('mount: the first page costs 0 requests (read from the landed document; only Reddit\'s load-after follows)', since(i).every(x => x.url === '/' || x.url === HOME_NEXT) && since(i).filter(x => x.url === '/').length === 1, since(i));
+  check('mount: the first page costs 0 requests (read from the landed document; only Reddit\'s load-after follows)', since(i).every(x => x.url === '/' || x.url === HOME_NEXT || x.url === LEFTNAV) && since(i).filter(x => x.url === '/').length === 1, since(i));
+  await page.waitForFunction(() => document.querySelector('rbe-fast').shadowRoot.querySelector('.rail .rh'), null, { timeout: 5000 }).catch(() => {});
+  const rail = await E(() => { const r = document.querySelector('rbe-fast').shadowRoot.querySelector('.rail'); const rh = r.querySelector('.rh');
+    const names = [...r.querySelectorAll('.rh ~ .ri .rn')].map(x => x.textContent);
+    rh && rh.click(); const shut = r.querySelectorAll('.rh ~ .ri').length; r.querySelector('.rh') && r.querySelector('.rh').click();
+    return { head: rh && rh.textContent, names, favs: r.querySelectorAll('.rh ~ .ri .fav').length, shut, open: r.querySelectorAll('.rh ~ .ri').length }; });
+  check('rail: joined communities from Reddit\'s own left-nav partial (favourite first, then A–Z, a bad name dropped), collapsible',
+    rail.names.join() === 'r/testsub,r/Alpha,r/zeta' && rail.favs === 1 && rail.shut === 0 && rail.open === 3 && reqs.filter(x => x.url === LEFTNAV).length === 1, { rail, n: reqs.filter(x => x.url === LEFTNAV).length });
   check('mount: cards in feed order, the ad dropped', m.ids[0] === 't3_aaa001' && !m.ids.includes('t3_adv001'), m.ids);
   const seek = async id => { await E(() => scrollTo(0, 0)); for (let n = 0; n < 40 && !(await card(id).count()); n++) { await E(() => scrollBy(0, 300)); await page.waitForTimeout(60); } return card(id); };
   const shapes = { veil: await (await seek('aaa002')).locator('.veil').count(), play: await (await seek('aaa003')).locator('[data-act=play]').count(),

@@ -33,6 +33,12 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
   overflow: hidden; text-overflow: ellipsis; }
 .ri:hover { background: var(--hover); }
 .ri.on { background: var(--hover); font-weight: 600; }
+.ri .rn { min-width: 0; overflow: hidden; text-overflow: ellipsis; flex: 1; }
+.ri .fav { color: var(--weak); font-size: 12px; }
+.rh { display: flex; width: calc(100% - 8px); justify-content: space-between; align-items: center; margin: 14px 4px 6px; padding: 4px 6px; border: 0;
+  border-radius: 6px; background: none; cursor: pointer; font: inherit; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--weak); font-weight: 600; }
+.rh:hover { background: var(--hover); }
+.rh .cnt { letter-spacing: 0; }
 .col { min-width: 0; padding: 12px 0 80px; }
 @media (max-width: 1100px) { .wrap { grid-template-columns: minmax(0, 760px); } .rail { display: none; } }
 @media (max-width: 700px) { .tabs, .tbtn .lbl { display: none; } }
