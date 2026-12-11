@@ -49,7 +49,13 @@
 
   function media(el, type) {
     const box = el.querySelector('[slot="post-media-container"]');
-    if (!box) return null;
+    if (!box) {
+      // a link post has no media box: Reddit's preview of the page is a small picture in the post's own
+      // `thumbnail` slot (an external-preview.redd.it URL with its signed size, so it is used as is)
+      const th = type === 'link' && el.querySelector('[slot="thumbnail"] img[src]');
+      const src = th ? https(attr(th, 'src')) : '';
+      return src && !/link-post-fallback/.test(src) ? { ratio: 0, w: 0, h: 0, blurred: false, items: [], video: null, embed: null, thumb: src } : null;
+    }
     const blur = box.querySelector('shreddit-blurred-container');
     const scope = (blur && blur.querySelector('[slot="revealed"]')) || box;
     let ratio = 0;

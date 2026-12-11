@@ -74,7 +74,7 @@
     const media = mediaH(p, ctx);
     const tl = p.text ? p.text.replace(/<[^>]+>/g, '').length : 0;
     const text = !p.text || (media && !fullText()) ? 0 : fullText() ? 20 + Math.ceil(tl / Math.max(20, (ctx.colW - 28) / 7.5)) * 21 : 130;
-    const link = !media && p.kind === 'link' ? 90 : 0;
+    const link = !media && p.kind === 'link' ? (p.media && p.media.thumb ? 118 : 60) : 0;   // the link card: 88 px preview + padding, or one line
     return 20 + 22 + lines * 23.4 + 10 + (media ? media + 10 : 0) + text + link + 42;
   }
 
@@ -126,9 +126,12 @@
     try { host = new URL(p.url).hostname.replace(/^www\./, ''); } catch { return null; }
     if (!RBE.safeUrl(p.url, ['http:', 'https:'])) return null;
     const th = p.media && (p.media.thumb || (first(p) && (first(p).preview || first(p).url)));
+    let rest = '';
+    try { const u = new URL(p.url); rest = (u.pathname === '/' ? '' : u.pathname) + u.search; } catch {}
+    // like Reddit's own link post: the site and the address on the left, the page's preview picture on the right
     return h('a', { class: 'linkcard', href: p.url, target: '_blank', rel: 'noopener noreferrer', 'data-act': 'out' },
-      th ? h('img', { src: th, alt: '', loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer' }) : null,
-      h('div', { style: { minWidth: '0' } }, h('div', { class: 'dom' }, host + ' ↗')));
+      h('div', { class: 'lc-t' }, h('div', { class: 'dom' }, host + ' ↗'), rest ? h('div', { class: 'url' }, rest) : null),
+      th ? h('img', { src: th, alt: '', loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer' }) : null);
   }
 
   // a provider player's source (a playing iframe takes every click, middle-click too): a plain new-tab link
