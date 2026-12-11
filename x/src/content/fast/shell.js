@@ -101,6 +101,27 @@
     // ---------- delegated events ----------
     let view = null;
     const firstEl = e => { const p = e.composedPath ? e.composedPath() : [e.target]; return p[0] && p[0].nodeType === 1 ? p[0] : e.target; };
+    // A hashtag whose search is already open in another tab switches to that tab instead of opening it again
+    // (extension only: the worker can see the tabs). A plain click with no such tab searches here as before; a
+    // middle / Ctrl / Shift click with none opens the new tab from the worker, next to this one.
+    const onTag = e => {
+      if (e.defaultPrevented || (e.type === 'click' ? e.button !== 0 : e.button !== 1)) return;
+      const ext = XBB.ext;
+      if (!ext || !ext.isExt || !ext.send) return;
+      const a = firstEl(e).closest('a.tag[data-tag]');
+      if (!a || e.altKey) return;
+      let u;
+      try { u = new URL(a.getAttribute('href'), location.href); } catch { return; }
+      const newTab = e.button === 1 || e.ctrlKey || e.metaKey || e.shiftKey;
+      e.preventDefault(); e.stopPropagation();
+      ext.send({ type: 'bb-tag-tab', tag: a.dataset.tag, url: u.href, open: newTab, active: e.shiftKey }).then(r => {
+        if (r && (r.focused || r.opened)) return;
+        if (newTab) window.open(u.href, '_blank', 'noopener');
+        else fast.go(u.pathname + u.search);
+      }, () => { if (newTab) window.open(u.href, '_blank', 'noopener'); else fast.go(u.pathname + u.search); });
+    };
+    root.addEventListener('click', onTag, true);
+    root.addEventListener('auxclick', onTag, true);
     root.addEventListener('click', e => {
       if (e.defaultPrevented || e.button !== 0) return;
       const t = firstEl(e);

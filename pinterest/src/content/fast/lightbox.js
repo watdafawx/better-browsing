@@ -466,11 +466,22 @@
     else a.textContent = (name[0] || '?').toUpperCase();
     return a;
   }
+  // the pin's source, like Reddit's own link posts: the site, the page's title and its description (or address)
+  function linkCard(p) {
+    let rest = '';
+    try { const u = new URL(p.link); rest = (u.pathname === '/' ? '' : u.pathname) + u.search; } catch {}
+    const title = p.linkTitle && p.linkTitle !== p.title ? p.linkTitle : '';
+    const sub = p.linkDesc && p.linkDesc !== p.description ? p.linkDesc : rest;
+    return h('a', { class: 'lcard', href: p.link, target: '_blank', rel: 'noopener noreferrer nofollow', 'data-lb-link': '' },
+      h('span', { class: 'dom' }, (p.domain || p.linkSite || p.link) + ' ↗'),
+      title ? h('b', null, title) : null,
+      sub ? h('span', { class: 'sub' }, sub) : null);
+  }
   function paintSide() {
     const p = cur;
     const kids = [];
     if (p.title) kids.push(h('h2', null, p.title));
-    if (p.link) kids.push(h('a', { class: 'dom', href: p.link, target: '_blank', rel: 'noopener noreferrer nofollow' }, p.domain || p.link));
+    if (p.link) kids.push(linkCard(p));
     kids.push(h('a', { class: 'openbtn', href: '/pin/' + p.id + '/', 'data-lb-act': 'open' }, 'Open on Pinterest'));
     const name = p.author.name || p.author.username;
     const uhref = p.author.username && fast.routeOf('/' + p.author.username + '/') === 'profile' ? '/' + p.author.username + '/' : null;

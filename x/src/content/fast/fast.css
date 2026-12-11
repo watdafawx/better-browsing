@@ -64,6 +64,12 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 a { color: var(--accent); text-decoration: none; }
 a:hover { text-decoration: underline; }
 /* visited text links turn purple like the browser's own (mixed toward the text colour so it reads on any theme) */
+/* the hashtag a search is for: bold, as on X's own search; a hashtag whose search you have opened gets underlined
+   (a :visited rule may only change colours, so the underline is always there and only its colour changes) */
+.tweet .text a.hit, .tweet .text b.tag-hit { font-weight: 700; }
+.tweet .text a.tag { text-decoration: underline; text-decoration-color: transparent; text-underline-offset: 2px; }
+.tweet .text a.tag:visited { text-decoration-color: currentColor; }
+.tweet .text a.tag:hover { text-decoration-color: currentColor; }
 .tweet .text a:visited, .cnote a:visited { color: color-mix(in srgb, #a77cf2 72%, var(--text, currentColor)); }
 svg.i { width: 1.25em; height: 1.25em; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 svg.i.fill { fill: currentColor; stroke: none; }

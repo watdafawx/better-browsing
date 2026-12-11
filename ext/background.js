@@ -296,6 +296,37 @@
         api.scripting.executeScript({ target: { tabId, frameIds: [sender.frameId || 0] }, files: ['reddit/hls.js'], world: 'ISOLATED' })
           .then(() => sendResponse({ ok: true }), e => { devLog('error', ['[reddit]', 'hls inject failed', String(e)]); sendResponse({ ok: false, error: String(e) }); });
         return true;
+      case 'bb-tag-tab':
+        // an X hashtag: switch to a tab already showing its search (/search?q=#tag, any src/f, or /hashtag/tag);
+        // with none, open one next to the sender when it asked for a new tab
+        (async () => {
+          const want = String(msg.tag || '').replace(/^#/, '').toLowerCase();
+          if (!want || !api.tabs) { sendResponse({ ok: false }); return; }
+          const isTag = url => {
+            try {
+              const u = new URL(url);
+              if (!/^(x|twitter)\.com$/.test(u.hostname.replace(/^(www|mobile)\./, ''))) return false;
+              const h = /^\/hashtag\/([^/?#]+)\/?$/.exec(u.pathname);
+              if (h) return decodeURIComponent(h[1]).toLowerCase() === want;
+              return u.pathname === '/search' && (u.searchParams.get('q') || '').trim().toLowerCase() === '#' + want;
+            } catch { return false; }
+          };
+          try {
+            const tabs = await api.tabs.query({ url: ['https://x.com/*', 'https://twitter.com/*', 'https://mobile.x.com/*'] });
+            const hit = tabs.filter(t => t.id !== tabId && isTag(t.url || '')).sort((a, b) => (b.windowId === (tab && tab.windowId)) - (a.windowId === (tab && tab.windowId)))[0];
+            if (hit) {
+              await api.tabs.update(hit.id, { active: true });
+              if (api.windows && hit.windowId !== (tab && tab.windowId)) await Promise.resolve(api.windows.update(hit.windowId, { focused: true })).catch(() => {});
+              sendResponse({ ok: true, focused: true }); return;
+            }
+            if (msg.open && /^https:\/\/(x|twitter)\.com\//.test(String(msg.url || ''))) {
+              await api.tabs.create({ url: msg.url, active: !!msg.active, ...(tab ? { index: tab.index + 1, openerTabId: tab.id, windowId: tab.windowId } : {}) });
+              sendResponse({ ok: true, opened: true }); return;
+            }
+            sendResponse({ ok: true });
+          } catch (e) { sendResponse({ ok: false, error: String(e && e.message || e) }); }
+        })();
+        return true;
       case 'bb-open-site-settings':
         openSiteSettings(msg.site).then(sendResponse, () => sendResponse({ ok: false }));
         return true;

@@ -112,12 +112,15 @@
       let domain = str(p.domain);
       if (!domain && link) { try { domain = new URL(link).hostname.replace(/^www\./, ''); } catch {} }
       const agg = obj(p.aggregated_pin_data);
+      const rs = obj(p.rich_summary) || {};   // the linked page's own title / site / description, when Pinterest read it
       return {
         id,
         kind: storyPages ? 'story' : video ? 'video' : 'image',
         title: (str(p.title) || str(p.grid_title) || str(p.closeup_unified_title)).trim().slice(0, 300),
         description: (str(p.description) || str(p.closeup_unified_description)).trim().slice(0, 2000),
         link, domain,
+        linkTitle: str(rs.display_name).trim().slice(0, 300), linkSite: str(rs.site_name).trim().slice(0, 100),
+        linkDesc: str(rs.display_description).trim().slice(0, 300),
         color: /^#[0-9a-f]{3,8}$/i.test(str(p.dominant_color)) ? p.dominant_color : '',
         w: d.w, h: d.h,
         thumb, large, orig, sizes: all,
@@ -158,7 +161,7 @@
     if (!full) return base;
     if (!base) return full;
     const m = Object.assign({}, base, full, { w: base.w, h: base.h, thumb: base.thumb || full.thumb });
-    for (const k of ['title', 'description', 'link', 'domain', 'aggregatedId']) if (!full[k]) m[k] = base[k];
+    for (const k of ['title', 'description', 'link', 'domain', 'linkTitle', 'linkSite', 'linkDesc', 'aggregatedId']) if (!full[k]) m[k] = base[k];
     if (!full.author.username) m.author = base.author;
     m.saveCount = full.saveCount || base.saveCount;
     m.commentCount = full.commentCount || base.commentCount;

@@ -332,6 +332,9 @@
     const first = parse(ctx && ctx.url);
     const q = first.q;
     if (q) addRecent({ kind: 'query', q });
+    // the hashtags searched for are highlighted in the posts' text, as X's own search does (render.rich reads this)
+    const hits = new Set((q.match(/#[\p{L}\p{N}_]+/gu) || []).map(x => x.slice(1).toLowerCase()));
+    fast.searchTags = hits;
 
     const input = h('input', { type: 'search', name: 'q', value: q, placeholder: 'Search', autocomplete: 'off', 'aria-label': 'Search' });
     const searchLabel = h('label', { class: 'search' }, render.icon('explore'), input);
@@ -398,7 +401,7 @@
         feed.select(TAB_OF[p.f] || 'top', true);
         return true;
       },
-      destroy() { box.destroy(); feed.destroy(); },
+      destroy() { if (fast.searchTags === hits) fast.searchTags = null; box.destroy(); feed.destroy(); },
       debug: () => Object.assign(feed.debug(), { view: 'search', q })
     });
   };

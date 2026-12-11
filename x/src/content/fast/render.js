@@ -171,7 +171,8 @@
       } else if (best.kind === 'mention') frag.append(opts.plain ? raw : h('a', { href: '/' + best.m.screenName }, raw));
       else {
         const tagKey = raw.slice(1);
-        frag.append(opts.plain ? raw : h('a', { class: 'tag', href: '/search?q=' + encodeURIComponent('#' + best.g.text) + '&src=hashtag_click', 'data-tag': tagKey }, raw));   // the search route itself: a middle click opens in Fast UI, not X's /hashtag page
+        const hit = fast.searchTags && fast.searchTags.has(tagKey.toLowerCase());
+        frag.append(opts.plain ? (hit ? h('b', { class: 'tag-hit' }, raw) : raw) : h('a', { class: 'tag' + (hit ? ' hit' : ''), href: '/search?q=' + encodeURIComponent('#' + best.g.text) + '&src=hashtag_click', 'data-tag': tagKey }, raw));   // the search route itself: a middle click opens in Fast UI, not X's /hashtag page
         if (!opts.plain && opts.tagGloss) {
           const gloss = opts.tagGloss.get(tagKey.toLowerCase());
           if (gloss) frag.append(h('span', { class: 'tag-gloss' }, ' (' + gloss + ')'));
