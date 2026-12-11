@@ -280,13 +280,14 @@
     const cur = route.key === 'sub' ? route.sub.toLowerCase() : '';
     const cs = comms ? comms.slice().sort((a, b) => (b.fav - a.fav) || a.n.localeCompare(b.n, undefined, { sensitivity: 'base' })) : [];
     const open = commOpen();
-    ui.rail.replaceChildren(
-      item('/', 'Home', h('span', { class: 'ic' }, '⌂'), route.key === 'home'),
-      item('/r/popular/', 'Popular', h('span', { class: 'ic' }, '↗'), cur === 'popular'),
+    // replaceChildren writes a null out as the text "null": drop the empty sections
+    ui.rail.replaceChildren(...[
+      item('/', 'Home', h('span', { class: 'ic' }, RBE.icon('home', '⌂')), route.key === 'home'),
+      item('/r/popular/', 'Popular', h('span', { class: 'ic' }, RBE.icon('popular', '↗')), cur === 'popular'),
       recent().length ? h('h4', null, 'Recent') : null,
       ...recent().map(x => item('/r/' + x.n + '/', 'r/' + x.n, R().icon(x.n, x.i), cur === x.n.toLowerCase())),
       cs.length ? h('button', { class: 'rh', 'data-act': 'comms', 'aria-expanded': String(open) }, h('span', null, 'Communities'), h('span', { class: 'cnt' }, cs.length + ' ' + (open ? '▾' : '▸'))) : null,
-      ...(open ? cs.map(x => item('/r/' + x.n + '/', 'r/' + x.n, R().icon(x.n, x.i), cur === x.n.toLowerCase(), x.fav)) : []));
+      ...(open ? cs.map(x => item('/r/' + x.n + '/', 'r/' + x.n, R().icon(x.n, x.i), cur === x.n.toLowerCase(), x.fav)) : [])].filter(Boolean));
   }
   function foot() {
     if (!ui.foot || !view) return;

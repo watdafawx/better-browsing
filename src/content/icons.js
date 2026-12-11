@@ -12,7 +12,7 @@
   const RBE = globalThis.RBE;
   const KEY = 'rbe-icons-v1';
   const WANT = ['upvote', 'upvote-fill', 'downvote', 'downvote-fill', 'comment', 'share', 'save', 'hide', 'reply',
-    'edit', 'delete', 'external', 'close', 'arrow-back', 'overflow-horizontal'];
+    'edit', 'delete', 'external', 'close', 'arrow-back', 'overflow-horizontal', 'home', 'popular'];
   const CORE = ['upvote', 'upvote-fill', 'downvote', 'downvote-fill', 'comment', 'save'];
   const D = /^[\d\s.,eE+\-MmLlHhVvCcSsQqTtAaZz]{1,6000}$/;
   const VB = /^-?[\d.]+(?:[\s,]+-?[\d.]+){3}$/;
@@ -72,7 +72,8 @@
     const missing = WANT.filter(n => !c.i[n]);
     // a page without some icon (no comments → no reply) must not rescan every page: once a minute while the core set
     // is incomplete, otherwise once a day while anything is missing, and weekly to follow Reddit's changes
-    const wait = missingCore ? 60e3 : missing.length ? 864e5 : 7 * 864e5;
+    // a name added to WANT since the last scan is looked for at once
+    const wait = missingCore || c.want !== WANT.join() ? 60e3 : missing.length ? 864e5 : 7 * 864e5;
     if (now - (c.scan || 0) < wait) return;
     const want = new Set(now - (c.at || 0) > 7 * 864e5 ? WANT : missing);
     const found = {};
@@ -89,6 +90,7 @@
     };
     try { walk(document); } catch {}
     c.scan = now;
+    c.want = WANT.join();
     Object.assign(c.i, found);
     if (WANT.every(k => c.i[k])) c.at = now;
     save();
