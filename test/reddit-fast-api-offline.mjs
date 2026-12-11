@@ -16,6 +16,17 @@ const browser = await (FF ? firefox : chromium).launch();
 const ok = {}, r = {};
 const check = (name, cond, detail) => { ok[name] = !!cond; r[name] = detail; };
 
+// A DASH manifest shaped like v.redd.it's (2026-12-11: CMAF_<h>.mp4 + CMAF_AUDIO_<kbps>.mp4); the mimeType on the
+// AdaptationSet here, as older videos have it
+const MPD = `<?xml version="1.0" encoding="UTF-8"?><MPD xmlns="urn:mpeg:dash:schema:mpd:2011"><Period>
+<AdaptationSet contentType="video" mimeType="video/mp4">
+<Representation bandwidth="1206018" height="854" id="3" width="480"><BaseURL>CMAF_480.mp4</BaseURL></Representation>
+<Representation bandwidth="2369528" height="1080" id="4" width="608"><BaseURL>CMAF_1080.mp4</BaseURL></Representation>
+<Representation bandwidth="4369528" height="1920" id="5" width="1080"><BaseURL>CMAF_1920.mp4</BaseURL></Representation></AdaptationSet>
+<AdaptationSet contentType="audio" mimeType="audio/mp4">
+<Representation audioSamplingRate="48000" bandwidth="66683" id="6"><BaseURL>CMAF_AUDIO_64.mp4</BaseURL></Representation>
+<Representation audioSamplingRate="48000" bandwidth="131714" id="7"><BaseURL>CMAF_AUDIO_128.mp4</BaseURL></Representation></AdaptationSet></Period></MPD>`;
+
 // ---------- fake backend ----------
 const reqs = [];
 const state = { subReloadDrift: false, delay: 0, inflight: 0, maxInflight: 0, status: {} };
@@ -23,6 +34,10 @@ async function serve(route) {
   const req = route.request();
   const u = new URL(req.url());
   const rel = u.pathname + u.search;
+  if (u.host === 'v.redd.it' && u.pathname.endsWith('/DASHPlaylist.mpd')) {
+    reqs.push({ m: req.method(), url: u.href, media: true, cookie: !!req.headers().cookie });
+    return u.pathname.includes('/broken/') ? route.fulfill({ status: 403, body: '' }) : route.fulfill({ status: 200, contentType: 'application/dash+xml', body: MPD });
+  }
   if (/\.(png|jpe?g|webp|gif|m3u8|mp4|vtt)$/i.test(u.pathname) || /redd\.it|redditmedia|evil\.test|youtube/.test(u.host)) { reqs.push({ m: req.method(), url: u.href, media: true }); return route.fulfill({ status: 204, body: '' }); }
   reqs.push({ m: req.method(), url: rel, type: req.resourceType() });
   const html = (body, status = 200, headers = {}) => route.fulfill({ status, headers: { 'content-type': 'text/html; charset=utf-8', ...headers }, body });
@@ -137,10 +152,35 @@ try {
 
   // ---------- streamed documents and redirects ----------
   i = mark();
-  const eh = await E(() => [RBE.mergeSettings({ embedHost: 'redditez.com' }).embedHost, RBE.mergeSettings({ embedHost: 'vxreddit.com' }).embedHost,
-    RBE.mergeSettings({ embedHost: 'redditez.com', embedHostV: 2 }).embedHost, RBE.mergeSettings({}).embedHost, RBE.mergeSettings({ embedHost: 'redditez.com' }).embedHostV]);
-  check('settings: a saved embed domain still on the old default (redditez.com) moves to fix.kyuubi.dev once; one picked by hand, or picked again after, stays',
-    eh.join() === 'fix.kyuubi.dev,vxreddit.com,redditez.com,fix.kyuubi.dev,2', eh);
+  const eh = await E(() => [RBE.mergeSettings({ embedHost: 'fix.kyuubi.dev', embedHostV: 2 }).embedHost, RBE.mergeSettings({ embedHost: 'vxreddit.com', embedHostV: 2 }).embedHost,
+    RBE.mergeSettings({ embedHost: 'fix.kyuubi.dev', embedHostV: 3 }).embedHost, RBE.mergeSettings({}).embedHost, RBE.mergeSettings({ embedHost: 'fix.kyuubi.dev' }).embedHostV, RBE.mergeSettings({}).foxLink]);
+  check('settings: a saved fix.kyuubi.dev (it has the 🦊 button now) goes back to redditez.com once; one picked by hand, or picked again after, stays; 🦊 on by default',
+    eh.join() === 'redditez.com,vxreddit.com,fix.kyuubi.dev,redditez.com,3,true', eh);
+  // ---------- upload body for fix.kyuubi.dev (push.js) ----------
+  const pb = await E(async () => {
+    const fastPost = RBE.fast.model.post({ id: 't3_vvv001', type: 'video', permalink: '/r/testsub/comments/vvv001/a_video/?x=1', title: 'A video', author: 'someone',
+      created: '2026-12-11T10:00:00.000000+0000', score: '12', comments: '3', nsfw: true, text: '<p>line one</p><p>line <b>two</b></p><img src=x onerror="window.__pwned=1">',
+      media: { items: [], video: { hls: 'https://v.redd.it/abc123/HLSPlaylist.m3u8?a=1&b=2', poster: 'https://preview.redd.it/p.jpg' }, thumb: 'https://preview.redd.it/p.jpg' } });
+    const fast = await RBE.pushBody(fastPost.permalink, fastPost);
+    const json = await RBE.pushBody('/r/testsub/comments/ggg001/gallery/', { name: 't3_ggg001', author: 'u1', title: 'Gallery', selftext: '', created_utc: 1765440000, score: 5, num_comments: 1, over_18: false,
+      is_gallery: true, gallery_data: { items: [{ media_id: 'a', caption: 'first' }, { media_id: 'b' }, { media_id: 'c' }] },
+      media_metadata: { a: { status: 'valid', e: 'Image', s: { u: 'https://preview.redd.it/a.jpg?width=10&amp;s=1', x: 10, y: 10 } }, b: { status: 'valid', e: 'Image', s: { u: 'https://evil.test/b.jpg', x: 1, y: 1 } },
+        c: { status: 'valid', e: 'AnimatedImage', s: { mp4: 'https://preview.redd.it/c.gif?format=mp4', gif: 'https://preview.redd.it/c.gif', x: 1, y: 1 } } } });
+    const broken = await RBE.redditVideoFiles('https://v.redd.it/broken/HLSPlaylist.m3u8');
+    let threw = false;
+    try { RBE.pushAfterCopy('https://fix.kyuubi.dev/r/x/comments/y/', '/r/x/comments/y/', null); } catch { threw = true; }
+    return { fast, json, broken, threw, pwned: !!window.__pwned, fox: RBE.foxUrl('https://www.reddit.com/r/a/comments/b/c/?utm=1') };
+  });
+  const f = pb.fast || {}, j = pb.json || {};
+  check('upload body: a Fast UI video post is its DASH video (tallest up to 1080) + best audio, text as plain lines, nsfw marked, the reddit.com link without a query; the manifest read without cookies',
+    f.url === 'https://www.reddit.com/r/testsub/comments/vvv001/a_video/' && f.media.length === 1 && f.media[0].kind === 'video' &&
+    f.media[0].url === 'https://v.redd.it/abc123/CMAF_1080.mp4' && f.media[0].audio === 'https://v.redd.it/abc123/CMAF_AUDIO_128.mp4' &&
+    f.text === 'line one\nline two' && f.sensitive === true && f.title === 'A video' && f.author.handle === 'someone' && f.counts.likes === 12 && f.createdAt === '2026-12-11T10:00:00.000Z' &&
+    !pb.pwned && !reqs.some(x => x.cookie), pb.fast);
+  check('upload body: a post JSON gallery keeps Reddit\'s hosts only (an outside image dropped), an animated one as a gif, captions as alt; a manifest that fails gives the HLS playlist',
+    j.media && j.media.map(m => m.kind + ':' + m.url + (m.alt ? '#' + m.alt : '')).join() === 'image:https://preview.redd.it/a.jpg?width=10&s=1#first,gif:https://preview.redd.it/c.gif?format=mp4' &&
+    pb.broken && pb.broken.url === 'https://v.redd.it/broken/HLSPlaylist.m3u8' && !pb.broken.audio, { media: j.media, broken: pb.broken });
+  check('🦊 link: fix.kyuubi.dev + the post path; without the extension nothing is uploaded and nothing throws', pb.fox === 'https://fix.kyuubi.dev/r/a/comments/b/c/' && !pb.threw, pb);
   const st = await E(() => RBE.fast.api.first('/r/streamsub/', { seen: new Set() }));
   check('streamed document: the feed and header inside nested <template for> chunks are read', st.ok && st.posts.map(p => p.id).join() === 't3_fff001,t3_fff002' &&
     st.sub && st.sub.name === 'streamsub' && st.sub.joined && since(i).length === 1, { kind: st.kind, why: st.why, ids: st.posts.map(p => p.id), sub: st.sub });

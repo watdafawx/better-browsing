@@ -234,7 +234,7 @@
   // Discord shows poor previews for reddit.com links (no video); an embed-fixer domain serves the same
   // path with the tags Discord reads. The domain is a setting because these services come and go.
   RBE.embedUrl = function (permalink) {
-    const host = String(RBE.settings?.embedHost || 'fix.kyuubi.dev').trim().replace(/^https?:\/\//i, '').replace(/\/.*$/, '') || 'fix.kyuubi.dev';
+    const host = String(RBE.settings?.embedHost || 'redditez.com').trim().replace(/^https?:\/\//i, '').replace(/\/.*$/, '') || 'redditez.com';
     const path = new URL(permalink, 'https://www.reddit.com').pathname;
     return `https://${host}${path}`;
   };
@@ -246,11 +246,12 @@
     ta.remove();
     if (!ok) throw new Error('clipboard blocked');
   };
-  RBE.copyEmbed = async function (permalink) {
+  RBE.copyEmbed = async function (permalink, post) {
     if (!permalink) return;
     const url = RBE.embedUrl(permalink);
     try { await RBE.copyText(url); RBE.toast('Copied ' + url); }
-    catch { RBE.toast('Could not copy: ' + url); }
+    catch { RBE.toast('Could not copy: ' + url); return; }
+    if (RBE.pushAfterCopy) RBE.pushAfterCopy(url, permalink, post);   // push.js: uploads only for fix.kyuubi.dev with a key
   };
   // The outside site a post points at (YouTube, Streamable, ...): { url, site } or null.
   // Takes API post data or, for feed posts that are not loaded yet, a <shreddit-post> element.

@@ -189,18 +189,18 @@ const click = async (page, sel) => { const b = await page.locator(sel).boundingB
   await page.waitForSelector('#t1 .xbb-acts', { timeout: 3000 }).catch(() => {});
   const layout = await page.evaluate(() => { const g = document.querySelector('#t1 [role=group]'), box = g.querySelector('.xbb-acts');
     return { box: !!box, beforeShare: box && box.nextElementSibling === g.lastElementChild, btns: box && [...box.children].map(b => b.className.replace('xbb-act ', '')), color: box && box.style.color }; });
-  check('copy-link and Like+Retweet buttons in the action bar, before Share', layout.box && layout.beforeShare && layout.btns.join() === 'xbb-copy,xbb-lr' && layout.color === 'rgb(113, 118, 123)', layout);
+  check('copy-link, fox and Like+Retweet buttons in the action bar, before Share', layout.box && layout.beforeShare && layout.btns.join() === 'xbb-copy,xbb-fox,xbb-lr' && layout.color === 'rgb(113, 118, 123)', layout);
 
   await page.click('#t1 .xbb-copy');
   await page.waitForTimeout(200);
   const clip = await page.evaluate(() => navigator.clipboard.readText());
   const done = await page.evaluate(() => document.querySelector('#t1 .xbb-copy').classList.contains('done'));
-  check('copy link: fix.kyuubi.dev URL of the tweet itself', clip === 'https://fix.kyuubi.dev/alice/status/111' && done, { clip, done });
+  check('copy link: vxtwitter.com URL of the tweet itself', clip === 'https://vxtwitter.com/alice/status/111' && done, { clip, done });
   await page.waitForTimeout(1600);
   check('copy button goes back to the link icon', await page.evaluate(() => !document.querySelector('#t1 .xbb-copy').classList.contains('done')), null);
   await page.click('#t2 .xbb-copy');
   await page.waitForTimeout(200);
-  check('quoted tweet link is not used for the outer tweet', (await page.evaluate(() => navigator.clipboard.readText())) === 'https://fix.kyuubi.dev/bob/status/222', null);
+  check('quoted tweet link is not used for the outer tweet', (await page.evaluate(() => navigator.clipboard.readText())) === 'https://vxtwitter.com/bob/status/222', null);
 
   // one-click retweet
   await page.click('#t1 [data-testid=retweet]');
@@ -236,10 +236,10 @@ const click = async (page, sel) => { const b = await page.locator(sel).boundingB
   await page.waitForTimeout(300);
   const panel = await page.evaluate(() => { const x = document.querySelector('.xbb-settings')?.shadowRoot; return { inputs: x?.querySelectorAll('[data-key]').length, vol: x?.querySelector('[data-key="videoVolume"]')?.value, host: x?.querySelector('[data-key="embedHost"]')?.value }; });
   // fastUiShowSensitive adds the eighteenth control to the original Fast UI settings.
-  const eh = await page.evaluate(() => [XBB.mergeSettings({ embedHost: 'vxtwitter.com' }).embedHost, XBB.mergeSettings({ embedHost: 'fxtwitter.com' }).embedHost,
-    XBB.mergeSettings({ embedHost: 'vxtwitter.com', embedHostV: 2 }).embedHost, XBB.mergeSettings({}).embedHost]);
-  check('settings: a saved embed domain still on the old default (vxtwitter.com) moves to fix.kyuubi.dev once; one picked by hand stays', eh.join() === 'fix.kyuubi.dev,fxtwitter.com,vxtwitter.com,fix.kyuubi.dev', eh);
-  check('gear opens the settings panel', panel.inputs === 18 && panel.vol === '40' && panel.host === 'fix.kyuubi.dev', panel);
+  const eh = await page.evaluate(() => [XBB.mergeSettings({ embedHost: 'fix.kyuubi.dev', embedHostV: 2 }).embedHost, XBB.mergeSettings({ embedHost: 'fxtwitter.com', embedHostV: 2 }).embedHost,
+    XBB.mergeSettings({ embedHost: 'fix.kyuubi.dev', embedHostV: 3 }).embedHost, XBB.mergeSettings({}).embedHost, XBB.mergeSettings({}).foxLink]);
+  check('settings: a saved fix.kyuubi.dev (it has the fox button now) goes back to vxtwitter.com once; one picked by hand stays; fox button on by default', eh.join() === 'vxtwitter.com,fxtwitter.com,fix.kyuubi.dev,vxtwitter.com,true', eh);
+  check('gear opens the settings panel', panel.inputs === 19 && panel.vol === '40' && panel.host === 'vxtwitter.com', panel);
   await page.locator('.xbb-settings [data-key="videoLoop"]').click();
   await page.waitForTimeout(300);
   check('clicks inside the panel keep it open and save', await page.evaluate(() => !!document.querySelector('.xbb-settings') && JSON.parse(localStorage.getItem('xbb-userscript-settings')).settings.videoLoop === true), null);
@@ -273,7 +273,7 @@ const click = async (page, sel) => { const b = await page.locator(sel).boundingB
 }
 // ---------- hands off ----------
 {
-  const { ctx, page } = await open({ videoMode: 'default', nativeControls: false, quickRetweet: false, likeRetweet: false, embedLink: false });
+  const { ctx, page } = await open({ videoMode: 'default', nativeControls: false, quickRetweet: false, likeRetweet: false, embedLink: false, foxLink: false });
   await page.waitForTimeout(1500);
   const st = await vids(page);
   const btns = await page.evaluate(() => document.querySelectorAll('.xbb-acts').length);

@@ -15,8 +15,9 @@ XBB.DEFAULTS = {
   quickRetweet: true,         // Retweet / Undo repost skips the menu (Shift+click shows it, e.g. for Quote)
   likeRetweet: true,          // button that likes and retweets in one click
   embedLink: true,            // link button: copy a tweet link that Discord shows as an embed
-  embedHost: 'fix.kyuubi.dev', // embed-fixer domain used in that link (the user's own fixer; vxtwitter.com and others in the popup)
-  embedHostV: 2,               // 2: a stored embedHost still on the old default (vxtwitter.com) moved to fix.kyuubi.dev once
+  embedHost: 'vxtwitter.com',  // embed-fixer domain used in that link (fix.kyuubi.dev and others in the popup); the fox button is always fix.kyuubi.dev
+  foxLink: true,               // fox button: copy a fix.kyuubi.dev link (with an upload key, the post is uploaded there too)
+  embedHostV: 3,               // 3: fix.kyuubi.dev has its own fox button, so a stored fix.kyuubi.dev went back to vxtwitter.com once
 
   // Fast UI (opt-in, beta): our own light Home timeline over X's hidden app (x/FAST-UI-PLAN.md)
   fastUi: false,
@@ -32,8 +33,8 @@ XBB.DEFAULTS = {
 
 XBB.mergeSettings = stored => {
   const s = Object.assign({}, XBB.DEFAULTS, stored || {});
-  // once: settings saved earlier hold the old default embed domain; a domain picked by hand stays
-  if (stored && !(stored.embedHostV >= 2)) { if (stored.embedHost === 'vxtwitter.com') s.embedHost = XBB.DEFAULTS.embedHost; s.embedHostV = 2; }
+  // once: fix.kyuubi.dev was the default for a while; it has its own fox button now, so the link button goes back to the old default
+  if (stored && !(stored.embedHostV >= 3)) { if (stored.embedHost === 'fix.kyuubi.dev') s.embedHost = XBB.DEFAULTS.embedHost; s.embedHostV = 3; }
   return s;
 };
 

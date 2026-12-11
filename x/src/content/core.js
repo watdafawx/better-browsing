@@ -51,6 +51,7 @@
   const ICONS = {
     link: '<path d="M10.5 13.5a4.6 4.6 0 0 0 6.5 0l3-3a4.6 4.6 0 0 0-6.5-6.5L12 5.5"/><path d="M13.5 10.5a4.6 4.6 0 0 0-6.5 0l-3 3a4.6 4.6 0 0 0 6.5 6.5l1.5-1.5"/>',
     check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+    fox: '<path d="M4 4l4.5 5h7L20 4v7.5L12 20l-8-8.5z"/><path d="M9.2 12.6h.01M14.8 12.6h.01" stroke-width="2.6"/><path d="M11 16.2h2"/>',
     // retweet arrows with a heart in the middle
     likeRetweet: '<path d="m17 2 3.5 3.5L17 9"/><path d="M3.5 11V9.5A4 4 0 0 1 7.5 5.5h13"/><path d="m7 22-3.5-3.5L7 15"/><path d="M20.5 13v1.5a4 4 0 0 1-4 4h-13"/>' +
       '<path d="M12 15.2s-3.2-1.9-3.2-4.2a1.7 1.7 0 0 1 3.2-.8 1.7 1.7 0 0 1 3.2.8c0 2.3-3.2 4.2-3.2 4.2Z" stroke-width="1.5"/>'

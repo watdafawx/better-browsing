@@ -36,9 +36,11 @@
   <label class="check"><input type="checkbox" data-key="quickRetweet"> One-click retweet (skips the Repost / Quote menu; <kbd>Shift</kbd>+click shows it)</label>
   <label class="check"><input type="checkbox" data-key="likeRetweet"> Like + Retweet button</label>
   <label class="check"><input type="checkbox" data-key="embedLink"> Link button: copy a tweet link that shows the tweet and its video as an embed in Discord</label>
-  <label class="row">Embed domain <input type="text" data-key="embedHost" list="xbb-embed-hosts" placeholder="fix.kyuubi.dev" spellcheck="false" autocomplete="off"></label>
-  <datalist id="xbb-embed-hosts"><option value="fix.kyuubi.dev"><option value="vxtwitter.com"><option value="fxtwitter.com"><option value="fixupx.com"><option value="fixvx.com"></datalist>
-  <p class="hint">The link is <code>https://&lt;domain&gt;/&lt;user&gt;/status/&lt;id&gt;</code>. Click the box to pick <code>fix.kyuubi.dev</code> (the default), <code>vxtwitter.com</code>, <code>fxtwitter.com</code>, <code>fixupx.com</code> or <code>fixvx.com</code> (or type another). If previews stop working, switch domain.</p>
+  <label class="row">Embed domain <input type="text" data-key="embedHost" list="xbb-embed-hosts" placeholder="vxtwitter.com" spellcheck="false" autocomplete="off"></label>
+  <datalist id="xbb-embed-hosts"><option value="vxtwitter.com"><option value="fxtwitter.com"><option value="fixupx.com"><option value="fixvx.com"><option value="fix.kyuubi.dev"></datalist>
+  <p class="hint">The link is <code>https://&lt;domain&gt;/&lt;user&gt;/status/&lt;id&gt;</code>. Click the box to pick <code>vxtwitter.com</code>, <code>fxtwitter.com</code>, <code>fixupx.com</code>, <code>fixvx.com</code> or <code>fix.kyuubi.dev</code> (or type another). If previews stop working, switch domain.</p>
+  <label class="check"><input type="checkbox" data-key="foxLink"> Fox button: copy a <code>fix.kyuubi.dev</code> link (our own embed fixer)</label>
+  <div id="pushKeyRow"></div>
 </section>
 <section>
   <h2>Fast UI (beta)</h2>

@@ -155,6 +155,7 @@
         h('a', { href: nativeHref('https://www.reddit.com' + d.permalink), target: '_blank', rel: 'noopener', class: 'rbe-muted' }, 'Open on Reddit ↗'),
         h('button', { class: 'rbe-linkbtn', onclick: e => { navigator.clipboard.writeText('https://www.reddit.com' + d.permalink); e.target.textContent = 'Copied'; } }, 'Copy link'),
         RBE.embedButton(() => d.permalink, 'rbe-linkbtn'),
+        RBE.foxButton(() => d.permalink, 'rbe-linkbtn', () => d),
         RBE.siteButton(RBE.outLink(src), 'rbe-linkbtn')));
   }
 
@@ -478,6 +479,7 @@
         h('button', { class: 'rbe-btn', title: 'Next post (J)', onclick: () => this.feedStep(1) }, '▼'),
         this.headTitle = h('div', { class: 'rbe-v-title' }),
         RBE.embedButton(() => this.permalink),
+        RBE.foxButton(() => this.permalink),
         this.siteSlot = h('span', { class: 'rbe-site-slot' }),
         this.extLink,
         h('button', { class: 'rbe-btn', title: 'Close (Esc)', onclick: () => closeViewer() }, RBE.icon('close', '✕')));

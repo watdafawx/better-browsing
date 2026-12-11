@@ -365,7 +365,7 @@ const photo = await page.locator('#photo img').boundingBox();
 await page.mouse.move(photo.x + 200, photo.y + 200);
 await page.waitForSelector('.igb-tools:not([hidden]) .igb-tool', { timeout: 3000 });
 const toolCount = await page.locator('.igb-tools .igb-tool').count();
-check('hover bar on carousel photo (this / all / open / share / copy / embed / not interested)', toolCount === 7, toolCount);
+check('hover bar on carousel photo (this / all / open / share / copy / embed / fox / not interested)', toolCount === 8, toolCount);
 let dl = page.waitForEvent('download', { timeout: 5000 });
 await page.locator('.igb-tools .igb-tool').first().click();
 let name = (await dl.catch(() => null))?.suggestedFilename();
@@ -757,7 +757,7 @@ check('sidebar gear entry cloned from Search', gear?.text === 'Better Browsing' 
 await page.click('.igb-gear a');
 await page.waitForSelector('.igb-settings', { timeout: 3000 }).catch(() => {});
 const fInputs = await page.evaluate(() => document.querySelector('.igb-settings')?.shadowRoot?.querySelectorAll('[data-key]').length || 0);
-check('gear opens settings panel', fInputs === 20 && page.url().endsWith('/'), { fInputs, url: page.url() });
+check('gear opens settings panel', fInputs === 21 && page.url().endsWith('/'), { fInputs, url: page.url() });
 await page.keyboard.press('Escape');
 await page.waitForTimeout(200);
 const escP = await page.$('.igb-settings');
@@ -818,7 +818,7 @@ try {
   await p2.keyboard.press('Alt+W');
   await p2.waitForTimeout(300);
   const panel = await p2.evaluate(() => { const r = document.querySelector('.igb-settings')?.shadowRoot; return { inputs: r?.querySelectorAll('[data-key]').length, vol: r?.querySelector('[data-key="videoVolume"]')?.value }; });
-  check('userscript: Alt+W settings panel', panel.inputs === 20 && panel.vol === '40', panel);
+  check('userscript: Alt+W settings panel', panel.inputs === 21 && panel.vol === '40', panel);
   // real clicks inside the panel (shadow DOM) must not close it; a click on the backdrop does
   await p2.locator('.igb-settings [data-key="videoLoop"]').click().catch(() => {});
   await p2.waitForTimeout(300);

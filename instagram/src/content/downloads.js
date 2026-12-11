@@ -65,17 +65,37 @@
       catch (err) { IGB.toast?.('Could not copy: ' + url); }
     }
   }, IGB.icon('copy'));
-  const embedButton = post => h('button', {
-    class: 'igb-tool igb-embed-btn', type: 'button', title: 'Copy link for Discord (shows the post or video in the chat)', 'aria-label': 'Copy link for Discord',
+  // the fox button: always fix.kyuubi.dev (the user's own embed fixer, X:\Dev\embed-fixer\API.md)
+  IGB.foxUrl = (code, reel) => `https://fix.kyuubi.dev/${reel ? 'reel' : 'p'}/${code}/`;
+  const embedButton = (post, fox) => h('button', {
+    class: 'igb-tool ' + (fox ? 'igb-fox-btn' : 'igb-embed-btn'), type: 'button',
+    title: fox ? 'Copy a fix.kyuubi.dev link (our own embed fixer)' : 'Copy link for Discord (shows the post or video in the chat)', 'aria-label': fox ? 'Copy fix.kyuubi.dev link' : 'Copy link for Discord',
     onclick: async e => {
       e.preventDefault(); e.stopPropagation();
       const code = post.code();
       if (!code) return;
-      const url = IGB.embedUrl(code, post.reel);
+      const url = fox ? IGB.foxUrl(code, post.reel) : IGB.embedUrl(code, post.reel);
       try { await copyText(url); IGB.toast?.('Copied ' + url); }
-      catch (err) { IGB.toast?.('Could not copy: ' + url); }
+      catch (err) { IGB.toast?.('Could not copy: ' + url); return; }
+      pushAfterCopy(url, code, post.reel);
     }
-  }, IGB.icon('link'));
+  }, IGB.icon(fox ? 'fox' : 'link'));
+
+  // ---------- upload to fix.kyuubi.dev (extension only, with an upload key: IGB.ext.pushAfterCopy) ----------
+  // The post as this logged-in browser sees it (the same /info/ answer the lightbox and downloads use, cached)
+  const okIg = u => { try { const x = new URL(u); return x.protocol === 'https:' && /(^|\.)(cdninstagram\.com|fbcdn\.net)$/i.test(x.hostname); } catch { return false; } };
+  IGB.pushBody = (d, code, reel) => ({
+    url: IGB.postUrl(code, reel),
+    author: { name: d.name || d.user, handle: d.user, avatar: okIg(d.avatar) ? d.avatar : undefined },
+    text: String(d.caption || '').slice(0, 8000),
+    createdAt: d.taken ? new Date(d.taken * 1000).toISOString() : undefined,
+    counts: { likes: d.likes || 0, replies: d.comments || 0 },
+    media: d.items.map(it => ({ kind: it.type === 'video' ? 'video' : 'image', url: it.src })).filter(m => okIg(m.url)).slice(0, 20)
+  });
+  function pushAfterCopy(url, code, reel) {
+    const ext = IGB.ext;
+    if (ext && ext.pushAfterCopy) ext.pushAfterCopy(url, async () => IGB.pushBody(await IGB.getPost(code), code, reel), t => IGB.toast?.(t));
+  }
 
   // Buttons for one post. getIdx() is read at click time (carousels move).
   // post: { code(), art(), reel } for the link and "Not interested" buttons, or null (stories).
@@ -96,11 +116,12 @@
       s.quickShare && post && IGB.shareButton ? IGB.shareButton(post) : '',
       (s.downloadTools || s.embedLink) && post ? copyLinkButton(post) : '',
       s.embedLink && post ? embedButton(post) : '',
+      s.foxLink !== false && post ? embedButton(post, true) : '',
       s.notInterested && post && IGB.notInterestedButton ? IGB.notInterestedButton(post.code, post.art) : '',
       post?.reelsTab && IGB.autoScrollButton ? IGB.autoScrollButton() : ''
     ].filter(Boolean);
   }
-  const anyTools = () => IGB.settings.downloadTools || IGB.settings.notInterested || IGB.settings.embedLink || IGB.settings.quickShare;
+  const anyTools = () => IGB.settings.downloadTools || IGB.settings.notInterested || IGB.settings.embedLink || IGB.settings.foxLink !== false || IGB.settings.quickShare;
   // Lightbox: post data is already loaded
   IGB.mediaTools = (d, getIdx) => anyTools()
     ? h('span', { class: 'igb-tools-inline' }, buttons(() => Promise.resolve(d), getIdx, d.items.length > 1, d.code ? { code: () => d.code, reel: d.items.length === 1 && d.items[0].type === 'video' } : null)) : '';

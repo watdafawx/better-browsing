@@ -198,6 +198,37 @@
     return { ok: false };
   }
 
+  // ---- upload a post to the user's embed fixer (X:\Dev\embed-fixer\API.md): POST https://fix.kyuubi.dev/_push ----
+  // The content script builds the body from what the page shows; here: the key, a sanity check, no cookies.
+  const PUSH_KEY = 'bb:pushKey', PUSH_URL = 'https://fix.kyuubi.dev/_push';
+  const POST_RE = /^https:\/\/(?:(?:www\.|old\.|new\.)?reddit\.com|(?:www\.)?(?:x|twitter)\.com|(?:www\.)?instagram\.com|fix\.kyuubi\.dev)\//i;
+  async function pushKey() {
+    try { const r = await api.storage.local.get(PUSH_KEY); return typeof r[PUSH_KEY] === 'string' ? r[PUSH_KEY] : ''; } catch { return ''; }
+  }
+  async function pushPost(body) {
+    const key = await pushKey();
+    if (!key) return { ok: false, skip: true, error: 'no upload key' };
+    if (!body || typeof body !== 'object' || !POST_RE.test(String(body.url || ''))) return { ok: false, error: 'not a post link' };
+    const media = (Array.isArray(body.media) ? body.media : []).filter(m => m && /^https:\/\//i.test(String(m.url || ''))).slice(0, 20)
+      .map(m => { const o = { kind: m.kind, url: m.url }; if (m.audio && /^https:\/\//i.test(m.audio)) o.audio = m.audio; if (m.alt) o.alt = String(m.alt).slice(0, 1000); return o; });
+    const out = Object.assign({}, body, { media });
+    if (!media.length) delete out.media;
+    if (!out.media && !out.text && !out.title) return { ok: false, error: 'nothing to upload' };
+    const json = JSON.stringify(out);
+    if (json.length > 250000) return { ok: false, error: 'post too large' };
+    const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 240000);
+    try {
+      const r = await fetch(PUSH_URL, { method: 'POST', credentials: 'omit', cache: 'no-store', signal: ctl.signal,
+        headers: { authorization: 'Bearer ' + key, 'content-type': 'application/json' }, body: json });
+      let j = null;
+      try { j = await r.json(); } catch {}
+      if (r.ok && j && j.ok) return { ok: true, link: String(j.link || ''), media: Number(j.media) || 0 };
+      return { ok: false, status: r.status, error: (j && j.error) || ('HTTP ' + r.status) };
+    } catch (e) {
+      return { ok: false, error: ctl.signal.aborted ? 'timed out' : String(e && e.message || e) };
+    } finally { clearTimeout(to); }
+  }
+
   api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (!msg || typeof msg !== 'object') return;
     const tab = sender && sender.tab, tabId = tab && tab.id;
@@ -237,6 +268,28 @@
             sendResponse({ ok: false, error: String(e) });
           }
         })();
+        return true;
+      // Upload key for fix.kyuubi.dev: only here (storage.local), never handed back to a page. { set } when given one.
+      case 'bb-push-key':
+        (async () => {
+          if (typeof msg.set === 'string') {
+            const k = msg.set.trim();
+            try { if (k) await api.storage.local.set({ [PUSH_KEY]: k }); else await api.storage.local.remove(PUSH_KEY); } catch {}
+          }
+          const key = await pushKey();
+          // a new key is checked at once: an empty body answers 400 with a good key, 401 with a wrong one (nothing uploaded)
+          let valid = null;
+          if (key && typeof msg.set === 'string') {
+            try {
+              const r = await fetch(PUSH_URL, { method: 'POST', credentials: 'omit', cache: 'no-store', headers: { authorization: 'Bearer ' + key, 'content-type': 'application/json' }, body: '{}' });
+              valid = r.status !== 401 && r.status !== 403;
+            } catch {}
+          }
+          sendResponse({ ok: true, set: !!key, valid });
+        })();
+        return true;
+      case 'bb-push':
+        pushPost(msg.body).then(sendResponse, e => sendResponse({ ok: false, error: String(e && e.message || e) }));
         return true;
       case 'bb-load-hls':
         if (tabId == null) { sendResponse({ ok: false, error: 'no tab' }); return; }

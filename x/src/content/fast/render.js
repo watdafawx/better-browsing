@@ -31,6 +31,7 @@
     ni: '<circle cx="12" cy="12" r="8.5"/><path d="M8.8 16c1.7-1.9 4.7-1.9 6.4 0M9.2 10h.01M14.8 10h.01"/>',
     share: '<path d="M12 3v12M7.5 7.5 12 3l4.5 4.5M5 14v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5"/>',
     check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+    fox: '<path d="M4 4l4.5 5h7L20 4v7.5L12 20l-8-8.5z"/><path d="M9.2 12.6h.01M14.8 12.6h.01" stroke-width="2.6"/><path d="M11 16.2h2"/>',
     views: '<path d="M5 20v-7M10 20V6M15 20v-9M20 20V9"/>',
     badge: '<path d="M12 2.5l2.4 1.8 3-.2.9 2.9 2.4 1.8-1 2.8 1 2.8-2.4 1.8-.9 2.9-3-.2L12 21.5l-2.4-1.8-3 .2-.9-2.9-2.4-1.8 1-2.8-1-2.8 2.4-1.8.9-2.9 3 .2z"/><path d="m8.5 12 2.4 2.4 4.6-4.8" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>',
     play: '<path d="M7 4.5v15l13-7.5z"/>',
@@ -339,6 +340,7 @@
         act('bm', 'Bookmark', undefined, v.bookmarked),
         videoOf(t) ? act('dl', 'Download video') : null,
         s.embedLink === false ? null : act('copy', 'Copy link for Discord (shows the tweet and its video in the chat)'),
+        s.foxLink === false ? null : act('fox', 'Copy a fix.kyuubi.dev link (our own embed fixer)'),
         act('share', 'Copy link to post')));
   }
   function syncActions(bar, t) {
@@ -793,17 +795,20 @@
     if (!v.liked) await toggle('like', id, true);
     if (!(store.tweet(id).viewer || {}).retweeted) await toggle('rt', id, true);
   }
+  // plain: x.com; false: the embed domain picked in the settings; 'fox': fix.kyuubi.dev (then the upload, tweet.js)
   async function copyLink(btn, id, plain) {
     const t = store.tweet(id);
     if (!t) return;
-    const url = plain ? ('https://x.com/' + (t.author.screenName || 'i') + '/status/' + t.id) : XBB.embedUrl(t.author.screenName || 'i', t.id);
+    const fox = plain === 'fox';
+    const url = fox ? XBB.foxUrl(t.author.screenName || 'i', t.id) : plain ? ('https://x.com/' + (t.author.screenName || 'i') + '/status/' + t.id) : XBB.embedUrl(t.author.screenName || 'i', t.id);
     fast.lastCopy = url;
     const ok = XBB.copyText ? await XBB.copyText(url) : false;
     if (!ok) { fast.toast('Could not copy the link'); return false; }
     if (!btn) { fast.toast('Link copied: ' + url.replace(/^https:\/\//, '')); return true; }
+    if (!plain || fox) XBB.pushAfterCopy(url, t);
     btn.classList.add('done');
     btn.querySelector('.ic').replaceChildren(icon('check'));
-    setTimeout(() => { btn.classList.remove('done'); btn.querySelector('.ic').replaceChildren(icon(plain ? 'share' : 'copy')); }, 1400);
+    setTimeout(() => { btn.classList.remove('done'); btn.querySelector('.ic').replaceChildren(icon(fox ? 'fox' : plain ? 'share' : 'copy')); }, 1400);
     return true;
   }
 
@@ -992,6 +997,7 @@
         } else if (t && kind) { btn.disabled = true; userAction('un' + kind, t, Object.assign({}, ctx || {}, { root: (ctx && ctx.root) || btn.getRootNode() })); }
       }
       else if (k === 'copy') copyLink(btn, id, false);
+      else if (k === 'fox') copyLink(btn, id, 'fox');
       else if (k === 'share') copyLink(btn, id, true);
       else if (k === 'reply') {
         // Reply on a post: its thread in the drawer. On the post the drawer already shows: X's own composer.

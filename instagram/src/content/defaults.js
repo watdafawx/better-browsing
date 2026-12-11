@@ -28,6 +28,7 @@ IGB.DEFAULTS = {
   pinnedShareRecipients: [],  // [{ type: 'user'|'thread', id, name, sub, avatar }]
   shareGroups: [],            // [{ id, name, members: [{ type, id, name, sub, avatar }] }]
   embedLink: true,            // 🔗 button: copy a link that Discord shows as an embed
+  foxLink: true,              // fox button: copy a fix.kyuubi.dev link (with an upload key, the post is uploaded there too)
   embedHost: 'oginstagram.com', // embed-fixer domain used in that link (OGInstagram, the one FixTweetBot uses; others in the popup list)
   downloadTools: true,        // download / open buttons over media and in the lightbox, Alt+S
   downloadName: '{user}_{code}_{n}' // {user} {code} {n} (slide number) {date} (YYYYMMDD)

@@ -149,6 +149,7 @@
       h('button', { class: 'pill' + (st.saved.has(p.id) ? ' on' : ''), 'data-act': 'save', title: 'Save (S)' }, RBE.icon('save'), st.saved.has(p.id) ? 'Saved' : 'Save'),
       h('button', { class: 'pill', 'data-act': 'hide', title: 'Hide (H)' }, RBE.icon('hide'), 'Hide'),
       RBE.settings.embedLink !== false ? h('button', { class: 'pill', 'data-act': 'discord', title: 'Copy link for Discord' }, RBE.icon('share', '🔗'), 'Discord') : null,
+      RBE.settings.foxLink !== false ? h('button', { class: 'pill fox', 'data-act': 'fox', title: 'Copy a fix.kyuubi.dev link (our own embed fixer)', 'aria-label': 'Copy fix.kyuubi.dev link' }, h('span', { class: 'rbe-ic-t' }, '🦊')) : null,
       srcPill(p));
   }
 

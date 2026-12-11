@@ -36,8 +36,9 @@ RBE.DEFAULTS = {
   showAvatars: true,           // user pictures + subreddit icons in the viewer and lightbox
   quickBar: true,              // small floating toolbar on Reddit pages
   embedLink: true,             // 🔗 button: copy a link that Discord shows as an embed
-  embedHost: 'fix.kyuubi.dev', // embed-fixer domain for that link (the user's own fixer; popup also offers redditez.com, vxreddit.com, rxddit.com)
-  embedHostV: 2,               // 2: a stored embedHost still on the old default (redditez.com) moved to fix.kyuubi.dev once
+  embedHost: 'redditez.com',   // embed-fixer domain for that link (popup also offers fix.kyuubi.dev, vxreddit.com, rxddit.com); the 🦊 button is always fix.kyuubi.dev
+  foxLink: true,               // 🦊 button: copy a fix.kyuubi.dev link (with an upload key, the post is uploaded there too)
+  embedHostV: 3,               // 3: fix.kyuubi.dev has its own 🦊 button, so a stored fix.kyuubi.dev went back to redditez.com once
 
   // Fast UI (beta): our own light feed pages instead of Reddit's (FAST-UI-PLAN.md)
   fastUi: false,
@@ -79,8 +80,8 @@ RBE.THEMES = {
 RBE.mergeSettings = function (stored) {
   const d = RBE.DEFAULTS;
   const s = Object.assign({}, d, stored || {});
-  // once: settings saved before v1.10.7 hold the old default embed domain; a domain picked by hand stays
-  if (stored && !(stored.embedHostV >= 2)) { if (stored.embedHost === 'redditez.com') s.embedHost = d.embedHost; s.embedHostV = 2; }
+  // once: v1.10.7 made fix.kyuubi.dev the default; it has its own 🦊 button now, so the Discord one goes back to the old default
+  if (stored && !(stored.embedHostV >= 3)) { if (stored.embedHost === 'fix.kyuubi.dev') s.embedHost = d.embedHost; s.embedHostV = 3; }
   s.presets = Object.assign({}, d.presets, (stored && stored.presets) || {});
   s.fastUiRoutes = Object.assign({}, d.fastUiRoutes, (stored && stored.fastUiRoutes) || {});
   return s;

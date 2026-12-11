@@ -16,6 +16,60 @@
   const log = (level, ...args) => { if (DEV) send({ type: 'bb-dev-log', site: SITE, level, args: args.map(ser) }); };
   NS.ext = Object.assign(NS.ext || {}, { isExt: true, dev: DEV, site: SITE, version: VERSION, send, log });
 
+  // ---- Upload to fix.kyuubi.dev (the user's own embed fixer, X:\Dev\embed-fixer\API.md) ----
+  // After Copy for Discord: the post as this logged-in browser sees it (text + media file links) goes to the server,
+  // so the link embeds even when the server can't read the post itself (age-restricted, login-only). Only with an
+  // upload key set (kept by the worker in storage.local, never in the page's storage) and the embed domain on
+  // fix.kyuubi.dev. The worker sends it (a page's CSP can block a content script's request); no cookies, no tokens.
+  const PUSH_HOST = 'fix.kyuubi.dev';
+  let keyAt = 0, keyOn = null;
+  const hasKey = async () => {
+    if (keyOn !== null && Date.now() - keyAt < 5000) return keyOn;
+    const r = await send({ type: 'bb-push-key' });
+    keyOn = !!(r && r.set); keyAt = Date.now();
+    return keyOn;
+  };
+  // link: what was copied; build(): the payload (async, null = nothing worth sending); toast(msg)
+  async function pushAfterCopy(link, build, toast) {
+    try {
+      if (new URL(link).hostname !== PUSH_HOST || !(await hasKey())) return null;
+      const body = await build();
+      if (!body || !body.url) return null;
+      const r = await send({ type: 'bb-push', site: SITE, body });
+      if (r && r.ok) toast && toast('Embed ready' + (r.media ? ' (' + r.media + ' media)' : '') + ': ' + link.replace(/^https:\/\//, ''));
+      else toast && toast('Upload failed: ' + ((r && r.error) || 'no answer from the extension'));
+      return r;
+    } catch (e) {
+      log('warn', TAG + ' ext] upload failed', String(e));
+      toast && toast('Upload failed: ' + (e && e.message || e));
+      return null;
+    }
+  }
+  // The key's row for a site's settings form: a password box that never shows the key, only whether one is set
+  function pushKeyRow() {
+    const d = document;
+    const inp = Object.assign(d.createElement('input'), { type: 'password', autocomplete: 'off', spellcheck: false, placeholder: 'not set' });
+    const label = d.createElement('label');
+    label.className = 'row';
+    label.append('Upload key ', inp);
+    const hint = d.createElement('p');
+    hint.className = 'hint';
+    const say = (set, valid) => {
+      inp.placeholder = !set ? 'not set' : valid === false ? 'REJECTED by ' + PUSH_HOST + ': paste it again' : valid ? 'set and accepted by the server' : 'set (paste to replace, clear to remove)';
+    };
+    hint.textContent = 'With a key and the embed domain on ' + PUSH_HOST + ', Copy for Discord also uploads the post (text and media links, as this browser sees it) to that server, so age-restricted and login-only posts embed too. Anyone with the link can see an upload. Kept by the extension only.';
+    send({ type: 'bb-push-key' }).then(r => say(!!(r && r.set)));
+    inp.addEventListener('change', async () => {
+      const v = inp.value.trim();
+      const r = await send({ type: 'bb-push-key', set: v });
+      inp.value = '';
+      keyOn = !!(r && r.set); keyAt = Date.now();
+      say(keyOn, r && r.valid);
+    });
+    return [label, hint];
+  }
+  Object.assign(NS.ext, { pushAfterCopy, pushKeyRow, PUSH_HOST });
+
   // Reddit's panel is RBE.openSettingsInPage, the other sites' <ns>.openSettings (both are set after this runs)
   const openSettings = () => { const f = NS.openSettings || NS.openSettingsInPage; if (typeof f !== 'function') return false; f(); return true; };
   if (api.runtime && api.runtime.onMessage) {

@@ -82,6 +82,7 @@
       r.act('bm', 'Bookmark', undefined, v.bookmarked),
       r.videoOf(t) ? r.act('dl', 'Download video') : null,
       s.embedLink === false ? null : r.act('copy', 'Copy link for Discord (shows the tweet and its video in the chat)'),
+      s.foxLink === false ? null : r.act('fox', 'Copy a fix.kyuubi.dev link (our own embed fixer)'),
       h('button', { class: 'lb-thread', type: 'button', 'data-lb-act': 'thread', title: 'Open the thread' }, r.icon('thread'), h('span', null, 'Open thread')));
     if (unsub) unsub();
     unsub = store.sub(t.id, nt => r.syncActions(bar, nt));

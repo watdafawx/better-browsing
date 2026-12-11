@@ -610,7 +610,8 @@
       case 'save': return save(id);
       case 'hide': return hide(id, true);
       case 'unhide': return hide(id, false);
-      case 'discord': return RBE.copyEmbed(p.permalink);
+      case 'discord': return RBE.copyEmbed(p.permalink, p);
+      case 'fox': return RBE.copyFox(p.permalink, p);
       case 'join': return join();
       case 'retry': view.err = ''; return view.started ? loadMore() : loadFirst(view);
       case 'native': return toNative();

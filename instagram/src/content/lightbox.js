@@ -30,6 +30,7 @@
       pk: String(it.pk || ''),
       code: it.code || String(it.pk || ''),
       user: it.user?.username || '',
+      name: it.user?.full_name || '', avatar: it.user?.profile_pic_url || '',
       caption: it.caption?.text || '',
       likes: it.like_count, comments: it.comment_count,
       taken: it.taken_at || 0,

@@ -90,6 +90,9 @@
       b.style.cssText = 'height:var(--size-button-sm-h);padding:0 12px;gap:4px';
       b.textContent = '🔗 Discord';
       share.after(b);
+      const fox = RBE.foxButton(() => post.getAttribute('permalink'),
+        FEED_BTN + ' button border-md flex flex-row justify-center items-center h-xl font-semibold relative text-12 button-secondary inline-flex items-center px-sm');
+      if (fox) { fox.style.cssText = 'height:var(--size-button-sm-h);padding:0 10px'; b.after(fox); }
       const out = RBE.outLink(post);
       if (out) {
         const o = RBE.siteButton(out, FEED_BTN + ' button border-md flex flex-row justify-center items-center h-xl font-semibold relative text-12 button-secondary inline-flex items-center px-sm no-underline');
