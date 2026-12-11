@@ -31,6 +31,7 @@
     "test:double": "node build.js && node test/double-install.mjs",
     "test:ext": "node test/ext-smoke.mjs",
     "test:all": "node test/all.mjs",
+    "test:changed": "node test/all.mjs --changed",
     "release:userscript": "node release.mjs",
     "release:firefox": "node ext/release-firefox.mjs",
     "test:pinterest:fast": "node build.js && node test/pinterest-fast-offline.mjs",
