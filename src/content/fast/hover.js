@@ -3,7 +3,8 @@
    src="/svc/shreddit/community-hover-card/<sub>"> or ".../user-hover-card/<name>[?subredditName=<sub>]">, loaded
    after the pointer rests 500 ms (enter-delay), mouse only, gone 150 ms after it leaves (leave-delay). We read that
    partial into a few fields and draw our own card; nothing from it goes in as markup.
-     RBE.fast.hover.attach(root, { sub: () => current sub name or '', joined: name => true|false|null, join: (card) => Promise })
+     RBE.fast.hover.attach(root, { sub: () => current sub name or '', joined: name => true|false|null, subId: name => 't5_…' or '',
+                                   join: (card, on) => Promise<boolean> })
      RBE.fast.hover.parseCommunity(html) / parseUser(html)   (exported for the offline test) */
 (() => {
   const RBE = globalThis.RBE;
@@ -120,6 +121,8 @@
     function subCard(m) {
       const R = fast.render;
       const joined = opts.joined ? opts.joined(m.name) : null;
+      // Reddit leaves its join button (and so the id) out of the card of a community you are in: the rail's list has it
+      if (!m.id && opts.subId) m.id = opts.subId(m.name) || '';
       const btn = joined === null || !m.id || !opts.join ? null
         : h('button', { class: 'hc-btn' + (joined ? ' on' : ''), type: 'button' }, joined ? 'Joined' : 'Join');
       if (btn) btn.addEventListener('click', async e => {

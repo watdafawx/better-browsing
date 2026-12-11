@@ -46,7 +46,7 @@ async function serve(route) {
     return route.fulfill({ status: 200, contentType: 'application/json', body: '{"data":{"result":{"ok":true}}}' });
   }
   const hc = /^\/svc\/shreddit\/(community|user)-hover-card\/(\w+)$/.exec(u.pathname);
-  if (hc) return route.fulfill({ status: 200, headers: { 'content-type': 'text/vnd.reddit.partial+html; charset=utf-8' }, body: hc[1] === 'community' ? COMMUNITY_HC(hc[2]) : USER_HC(hc[2]) });
+  if (hc) return route.fulfill({ status: 200, headers: { 'content-type': 'text/vnd.reddit.partial+html; charset=utf-8' }, body: hc[1] === 'community' ? COMMUNITY_HC(hc[2], hc[2] === 'testsub') : USER_HC(hc[2]) });
   if (rel === LEFTNAV) return route.fulfill({ status: 200, headers: { 'content-type': 'text/vnd.reddit.partial+html; charset=utf-8' }, body: LEFTNAV_P });
   if (rel === '/' || rel === '/?rbe=native') return html(HOME_DOC);
   if (rel === HOME_NEXT) return html(HOME_P2);
@@ -123,9 +123,9 @@ const shadow = 'rbe-fast';
   pt = await at('.card a.sub');
   await page.mouse.move(pt.x, pt.y);
   await page.waitForFunction(() => document.querySelector('rbe-fast').shadowRoot.querySelector('.hc .hc-n'), null, { timeout: 5000 }).catch(() => {});
-  const sc = await page.evaluate(() => { const c = document.querySelector('rbe-fast').shadowRoot.querySelector('.hc'); return c && { name: c.querySelector('.hc-n')?.textContent, about: c.querySelector('.hc-tx')?.textContent, stats: [...c.querySelectorAll('.hc-st div')].map(d => d.textContent), banner: !!c.querySelector('.hc-ban'), b: !!c.querySelector('.hc-tx b') }; });
-  check('hover card: resting on a community shows its card from Reddit\'s community-hover-card partial (name, about as text, weekly stats, banner)',
-    sc && sc.name === 'r/testsub' && /About testsub/.test(sc.about) && !sc.b && sc.stats.length === 2 && /9\.1k|9061/.test(sc.stats[0]) && /Weekly visitors/.test(sc.stats[0]) && sc.banner &&
+  const sc = await page.evaluate(() => { const c = document.querySelector('rbe-fast').shadowRoot.querySelector('.hc'); return c && { name: c.querySelector('.hc-n')?.textContent, about: c.querySelector('.hc-tx')?.textContent, stats: [...c.querySelectorAll('.hc-st div')].map(d => d.textContent), banner: !!c.querySelector('.hc-ban'), b: !!c.querySelector('.hc-tx b'), btn: c.querySelector('.hc-btn')?.textContent }; });
+  check('hover card: resting on a community shows its card from Reddit\'s community-hover-card partial (name, about as text, weekly stats, banner; Joined for a sub in the rail list though Reddit\'s card leaves its join button out)',
+    sc && sc.name === 'r/testsub' && /About testsub/.test(sc.about) && !sc.b && sc.stats.length === 2 && /9\.1k|9061/.test(sc.stats[0]) && /Weekly visitors/.test(sc.stats[0]) && sc.banner && sc.btn === 'Joined' &&
     hcReqs().slice(n0).join() === '/svc/shreddit/community-hover-card/testsub', { sc, reqs: hcReqs() });
   await page.mouse.move(pt.x, pt.y + 300);
   await page.waitForTimeout(400);

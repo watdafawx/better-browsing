@@ -167,10 +167,11 @@ export const THREAD_JSON = JSON.stringify([
 ]);
 // Reddit's hover-card partials (captured 2026-12-11, trimmed): GET /svc/shreddit/community-hover-card/<sub> and
 // /svc/shreddit/user-hover-card/<name>[?subredditName=<sub>], accept: text/vnd.reddit.partial+html
-export const COMMUNITY_HC = name => `<div class="w-[20rem]"><div class="relative"><div class="h-[64px]"><img src="https://styles.redditmedia.com/t5_1/styles/bannerBackgroundImage_x.jpg" alt="A banner for the subreddit" loading="lazy"></div>
+// (Reddit leaves the join button out for a community the user is in: seen 2026-12-11 on a joined sub)
+export const COMMUNITY_HC = (name, joined) => `<div class="w-[20rem]"><div class="relative"><div class="h-[64px]"><img src="https://styles.redditmedia.com/t5_1/styles/bannerBackgroundImage_x.jpg" alt="A banner for the subreddit" loading="lazy"></div>
 <div class="flex"><span><span rpl avatar><span rpl><img src="https://styles.redditmedia.com/t5_1/styles/communityIcon_x.png?width=64" alt="" width="48" loading="lazy"></span></span></span>
 <span><faceplate-tracker source="subreddit_hovercard" action="click" noun="title"><a rpl href="/r/${name}/">r/${name}</a></faceplate-tracker></span>
-<faceplate-tracker source="subreddit_hovercard" action="click" noun="join_signup_cta"><shreddit-join-button subreddit-id="t5_hc1" name="${name}" buttonsize="x-small" button-type="secondary"></shreddit-join-button></faceplate-tracker></div>
+${joined ? '' : `<faceplate-tracker source="subreddit_hovercard" action="click" noun="join_signup_cta"><shreddit-join-button subreddit-id="t5_hc1" name="${name}" buttonsize="x-small" button-type="secondary"></shreddit-join-button></faceplate-tracker>`}</div>
 <p class="text-14">About ${name}: a place for <b>tests</b>.</p><hr>
 <div><span><span><faceplate-number number="9061" pretty></faceplate-number></span><span>Weekly visitors</span></span>
 <span data-testid="community-hover-card:active-count"><span><faceplate-number number="790" pretty></faceplate-number></span><span><span> Weekly contributions </span></span></span></div></div></div>`;

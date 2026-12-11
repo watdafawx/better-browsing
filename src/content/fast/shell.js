@@ -770,6 +770,7 @@
     hover = fast.hover && fast.hover.attach(sr, {
       sub: () => (route && route.key === 'sub' && !/^(popular|all)$/i.test(route.sub) && !route.sub.includes('+') ? route.sub : ''),
       joined: name => (comms ? comms.some(x => x.n.toLowerCase() === name.toLowerCase()) : null),
+      subId: name => { const k = name.toLowerCase(), c = comms && comms.find(x => x.n.toLowerCase() === k); return (c && c.id) || (subOf(name) || {}).id || ''; },
       join: (m, on) => joinFromCard(m, on)
     });
     colors();
