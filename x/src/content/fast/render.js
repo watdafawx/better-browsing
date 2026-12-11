@@ -263,16 +263,21 @@
       }),
       h('div', { class: 'meta' }, `${total.toLocaleString('en-US')} vote${total === 1 ? '' : 's'}${ends ? ' · ' + ends : ''}`));
   }
-  function linkCard(c) {
+  function linkCard(c, t) {
     const href = safe(c.url);
     if (!href || !(c.title || c.domain)) return null;
     const img = c.thumb && safe(c.thumb.url);
-    return h('a', { class: 'lcard' + (img ? '' : ' noimg'), href, target: '_blank', rel: 'noopener noreferrer nofollow' },
-      img ? h('img', { src: img, alt: '', loading: 'lazy', decoding: 'async', style: c.thumb.width && c.thumb.height ? { aspectRatio: c.thumb.width + ' / ' + c.thumb.height } : null }) : null,
+    // one row like Reddit's own link posts (X's large-image cards too): the site, the title and the description (or the
+    // address) on the left, the page's picture on the right
+    let path = '';
+    try { const e = ((t && t.entities && t.entities.urls) || []).find(x => x.url === c.url); const u = e && e.expandedUrl && !/^https?:\/\/t\.co\//.test(e.expandedUrl) ? new URL(e.expandedUrl) : null; if (u) path = (u.pathname === "/" ? "" : u.pathname) + u.search; } catch {}
+    const pic = img ? h('img', { src: img, alt: '', loading: 'lazy', decoding: 'async' }) : null;
+    return h('a', { class: 'lcard row' + (img ? '' : ' noimg'), href, target: '_blank', rel: 'noopener noreferrer nofollow' },
       h('span', { class: 'lc-body' },
-        c.domain ? h('small', null, c.domain) : null,
+        c.domain ? h('small', { class: 'dom' }, c.domain + ' ↗') : null,
         c.title ? h('b', null, c.title) : null,
-        c.description ? h('span', { class: 'desc' }, c.description) : null));
+        c.description ? h('span', { class: 'desc' }, c.description) : path ? h('span', { class: 'desc' }, path) : null),
+      pic);
   }
   function note(n) {
     if (!n || !n.text) return null;
@@ -715,7 +720,7 @@
           trWrap(t),
           media(t),
           quote(t.quote),
-          t.card && t.card.kind === 'poll' ? poll(t.card) : t.card && t.card.kind === 'link' && !(t.media || []).length ? linkCard(t.card) : null,
+          t.card && t.card.kind === 'poll' ? poll(t.card) : t.card && t.card.kind === 'link' && !(t.media || []).length ? linkCard(t.card, t) : null,
           note(t.communityNote),
           t.interstitial ? h('div', { class: 'inter' }, t.interstitial) : null,
           row.focal && t.createdAtMs ? h('div', { class: 'fulldate' }, h('time', { datetime: t.createdAt || '' }, full(t.createdAtMs)),
@@ -751,7 +756,7 @@
     let y = 104 + Math.min(6, Math.ceil(String(t.text || '').length / 60)) * 20;
     if ((t.media || []).length) y += 320;
     if (t.quote) y += 120 + ((t.quote.media || []).length ? 200 : 0);
-    if (t.card) y += t.card.kind === 'poll' ? 170 : 300;
+    if (t.card) y += t.card.kind === 'poll' ? 170 : t.card.kind === 'link' ? 118 : 300;   // the one-row link card: 88 px picture + padding
     if (t.communityNote) y += 130;
     if (t.retweetedBy) y += 20;
     return y;
