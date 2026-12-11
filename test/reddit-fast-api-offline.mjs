@@ -146,6 +146,10 @@ try {
     `<!doctype html><html><body><shreddit-feed>${post('nnn001', 'text', { nsfw: '' }, TEXT_NSFW('nnn001'))}</shreddit-feed></body></html>`);
   check('parse: an NSFW text body is the Markdown alone, not the blurred container\'s full-card title link', typeof nsfwText === 'string' && /Hidden body/.test(nsfwText) && !/A title|inset-0/.test(nsfwText), nsfwText);
 
+  const ytThumb = await E(d => { const r = RBE.fast.parse.html(d, { seen: new Set() }); return r.posts.map(p => p.media && p.media.thumb); },
+    `<!doctype html><html><body><shreddit-feed>${post('yyy001', 'video', {}, mediaBox('1.78', `<shreddit-embed providername="YouTube" html="${esc('<iframe src="https://www.youtube.com/embed/z2xcVTJIdPE?feature=oembed"></iframe>')}"></shreddit-embed>`))}${post('yyy002', 'video', {}, EMBED)}</shreddit-feed></body></html>`);
+  check('parse: a YouTube embed (no picture in Reddit\'s markup) gets YouTube\'s own still; a malformed id gets none', ytThumb[0] === 'https://i.ytimg.com/vi/z2xcVTJIdPE/hqdefault.jpg' && !ytThumb[1], ytThumb);
+
   // ---------- M2: profile and search markup ----------
   const pu = await E(d => { const r = RBE.fast.parse.html(d, { seen: new Set() }); return { user: r.user, next: r.next, items: r.posts.map(p => ({ id: p.id, kind: p.kind, permalink: p.permalink, postPermalink: p.postPermalink, postTitle: p.postTitle, sub: p.subName, author: p.author, replyTo: p.replyTo, score: p.score, created: p.created, text: p.text })) }; }, USER_DOC);
   const c1 = pu.items.find(x => x.id === 't1_c1') || {};

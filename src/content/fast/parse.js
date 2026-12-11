@@ -83,6 +83,12 @@
       m.thumb = th ? https(attr(th, 'src')) : '';
     }
     if (m.video && !m.thumb) m.thumb = m.video.poster;
+    // Reddit's markup for a YouTube embed has no picture at all (only the oEmbed <iframe>): use the still YouTube's
+    // own player shows before it plays
+    if (m.embed && !m.thumb) {
+      const yt = /^https:\/\/www\.youtube(?:-nocookie)?\.com\/embed\/([A-Za-z0-9_-]{11})(?:[?#]|$)/.exec(m.embed.src);
+      if (yt) m.thumb = 'https://i.ytimg.com/vi/' + yt[1] + '/hqdefault.jpg';
+    }
     return m.items.length || m.video || m.embed || m.thumb || m.ratio ? m : null;
   }
 
