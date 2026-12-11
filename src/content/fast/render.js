@@ -86,7 +86,9 @@
   };
 
   function img(it, w, cls) {
-    const el = h('img', { class: cls || null, alt: '', decoding: 'async', loading: 'lazy', referrerpolicy: 'no-referrer' });
+    // eager: the list only mounts cards within ~1 screen of the view, and Firefox starts a lazy image only once it
+    // is nearly on screen (seen 2026-12-11: every picture ~1.8 s late while scrolling)
+    const el = h('img', { class: cls || null, alt: '', decoding: 'async', loading: 'eager', referrerpolicy: 'no-referrer' });
     if (it.srcset) { el.srcset = it.srcset; el.sizes = Math.round(w) + 'px'; }
     el.src = it.preview || it.url;
     return el;

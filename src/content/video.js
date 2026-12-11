@@ -581,6 +581,14 @@
       hls.loadSource(item.hls);
       hls.attachMedia(v);
       v._rbeHls = hls;
+      // a paused player stops fetching: hls.js would keep filling its buffer, and the videos left behind in a feed
+      // then share the bandwidth with the one on screen (seen in Firefox 2026-12-11: 5-8 s to a first frame)
+      let stopped = false;
+      const stop = () => { if (!stopped && v._rbeHls === hls && v.readyState >= 2) { stopped = true; try { hls.stopLoad(); } catch {} } };
+      const resume = () => { if (stopped && v._rbeHls === hls) { stopped = false; try { hls.startLoad(-1); } catch {} } };
+      v.addEventListener('pause', () => { if (!v.seeking) stop(); });
+      v.addEventListener('play', resume);
+      v.addEventListener('seeking', resume);
       return;
     }
     if (item.hls && v.canPlayType('application/vnd.apple.mpegurl')) {
