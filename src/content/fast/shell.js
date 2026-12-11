@@ -268,7 +268,7 @@
   }
   const activeTab = u => (u === '/' ? route.key === 'home' : route.key === 'sub' && ('/r/' + route.sub.toLowerCase() + '/') === u);
   // joined communities (Reddit's own left-nav partial, cached by fast.api); favourites first, then A–Z
-  let comms = null;
+  let comms = null, hover = null;
   const COMM_OPEN = 'rbe-fast-rail-comm';
   const commOpen = () => { try { return localStorage.getItem(COMM_OPEN) !== '0'; } catch { return true; } };
   function loadComms(force) {
@@ -284,7 +284,7 @@
     ui.rail.replaceChildren(...[
       item('/', 'Home', h('span', { class: 'ic' }, RBE.icon('home', '⌂')), route.key === 'home'),
       item('/r/popular/', 'Popular', h('span', { class: 'ic' }, RBE.icon('popular', '↗')), cur === 'popular'),
-      recent().length ? h('h4', null, 'Recent') : null,
+      recent().length ? h('h4', { class: 'rhd' }, h('span', null, 'Recent'), h('button', { class: 'clr', 'data-act': 'clear-recent', title: 'Clear recent communities' }, 'Clear')) : null,
       ...recent().map(x => item('/r/' + x.n + '/', 'r/' + x.n, R().icon(x.n, x.i), cur === x.n.toLowerCase())),
       cs.length ? h('button', { class: 'rh', 'data-act': 'comms', 'aria-expanded': String(open) }, h('span', null, 'Communities'), h('span', { class: 'cnt' }, cs.length + ' ' + (open ? '▾' : '▸'))) : null,
       ...(open ? cs.map(x => item('/r/' + x.n + '/', 'r/' + x.n, R().icon(x.n, x.i), cur === x.n.toLowerCase(), x.fav)) : [])].filter(Boolean));
@@ -317,6 +317,7 @@
     showView(v, push ? 0 : v.y);
   }
   function closeOverlays() {
+    try { if (hover) hover.close(); } catch {}
     try { if (RBE.lightboxOpen && RBE.lightboxOpen()) RBE.closeLightbox(); } catch {}
     try { if (RBE.viewerOpen && RBE.viewerOpen()) RBE.closeViewer(true); } catch {}
   }
@@ -412,38 +413,59 @@
     const e = R().embedOf(p);
     return e && e.site === 'RedGIFs' ? 'gif' : '';
   };
-  let autoIO = null;
+  // The card nearest the middle of the screen wins once scrolling settles, so one just entering at an edge never
+  // takes over from the one being watched.
+  let autoIO = null, autoT = 0;
+  const autoVis = new Map();   // node → its media box, while ≥60% of it is on screen
   function watchAuto(node, p) {
     if (!autoOn() || typeof IntersectionObserver !== 'function' || !autoKind(p)) return;
     const box = node.querySelector('.media');
     if (!box || box.classList.contains('blur')) return;   // a veiled NSFW / spoiler card waits for its click
-    autoIO = autoIO || new IntersectionObserver(onAuto, { threshold: [0, 0.6] });
+    autoIO = autoIO || new IntersectionObserver(onAuto, { threshold: [0, 0.6, 0.8, 1] });
     node._autoBox = box;
     autoIO.observe(box);
   }
   function unwatchAuto(node) {
-    clearTimeout(node._autoT);
+    autoVis.delete(node);
     if (autoIO && node._autoBox) autoIO.unobserve(node._autoBox);
     node._autoBox = null;
   }
+  const scheduleAuto = () => { clearTimeout(autoT); autoT = setTimeout(pickAuto, 350); };
+  addEventListener('scroll', () => { if (autoVis.size > 1) scheduleAuto(); }, { passive: true });
   function onAuto(entries) {
     for (const e of entries) {
       const node = e.target.closest('.card') && e.target.closest('.card').parentNode;
-      if (!node) continue;
-      const p = postOf(node._key);
-      clearTimeout(node._autoT);
-      if (e.intersectionRatio >= 0.6) {
-        node._autoT = setTimeout(() => {
-          if (!autoOn() || document.hidden || !p || !e.target.isConnected || node._autoBox !== e.target) return;
-          if ((RBE.viewerOpen && RBE.viewerOpen()) || (RBE.lightboxOpen && RBE.lightboxOpen())) return;
-          node._autoPlayed = true;
-          playInline(node, p, true);
-        }, 350);
-      } else if (node._autoPlayed && !e.isIntersecting && autoKind(p) === 'gif' && node.querySelector('.media.playing iframe')) {
-        node._autoPlayed = false;
-        rerender(node._key);   // the frame stops; its poster (and this observer) come back
+      if (!node || node._autoBox !== e.target || !e.target.isConnected) continue;
+      if (e.intersectionRatio >= 0.6) autoVis.set(node, e.target);
+      else {
+        autoVis.delete(node);
+        const p = postOf(node._key);
+        if (node._autoPlayed && !e.isIntersecting && p && autoKind(p) === 'gif' && node.querySelector('.media.playing iframe')) {
+          node._autoPlayed = false;
+          rerender(node._key);   // the frame stops; its poster (and this observer) come back
+        }
       }
     }
+    scheduleAuto();
+  }
+  function pickAuto() {
+    if (!autoOn() || document.hidden) return;
+    if ((RBE.viewerOpen && RBE.viewerOpen()) || (RBE.lightboxOpen && RBE.lightboxOpen())) return;
+    const mid = innerHeight / 2;
+    let best = null, bd = Infinity;
+    for (const [node, box] of autoVis) {
+      if (!box.isConnected || node._autoBox !== box) { autoVis.delete(node); continue; }
+      const r = box.getBoundingClientRect(), d = Math.abs((r.top + r.bottom) / 2 - mid);
+      if (d < bd) { bd = d; best = node; }
+    }
+    if (!best || best.querySelector('.media.playing, .media video')) return;
+    const p = postOf(best._key);
+    if (!p) return;
+    best._autoPlayed = true;
+    playInline(best, p, true);
+    // a RedGIFs player replaces the box: watch the player instead, so leaving the screen is still seen
+    const nb = best.querySelector('.media');
+    if (nb && nb !== best._autoBox && autoIO) { autoIO.unobserve(best._autoBox); best._autoBox = nb; autoIO.observe(nb); }
   }
   const unlearned = what => RBE.toast(`${what} once on Reddit's own page (Alt+Shift+R) so Fast UI can learn how`);
   async function vote(id, dir) {
@@ -493,6 +515,19 @@
       fast.api.setJoined(s, on);
       if (comms) { comms = comms.filter(x => x.n.toLowerCase() !== s.name.toLowerCase()); if (on) comms.push({ n: s.name, id: s.id, fav: false, i: s.icon || '' }); rail(); }
     }
+  }
+
+  // Join / Leave from a community hover card: the same learned write as the sub header's button
+  async function joinFromCard(m, on) {
+    const r = await fast.writes.join(m.id, on);
+    if (!r.ok) { if (r.why === 'unlearned') unlearned('Join a community'); else RBE.toast((on ? 'Join' : 'Leave') + ' failed: ' + r.why); return false; }
+    RBE.toast((on ? 'Joined r/' : 'Left r/') + m.name);
+    const s = subOf(m.name);
+    if (s) { s.joined = on; saveSubs(); }
+    fast.api.setJoined(s || { name: m.name, id: m.id, icon: m.icon }, on);
+    if (view && view.sub && view.sub.name.toLowerCase() === m.name.toLowerCase()) { view.sub.joined = on; header(); }
+    if (comms) { comms = comms.filter(x => x.n.toLowerCase() !== m.name.toLowerCase()); if (on) comms.push({ n: m.name, id: m.id, fav: false, i: m.icon || '' }); rail(); }
+    return true;
   }
 
   // pause every video of ours but one; a pending start (hls.js still loading) is dropped too, so it cannot start later
@@ -579,6 +614,7 @@
       case 'join': return join();
       case 'retry': view.err = ''; return view.started ? loadMore() : loadFirst(view);
       case 'native': return toNative();
+      case 'clear-recent': try { localStorage.removeItem(RECENT); } catch {} return rail();
       case 'comms': try { localStorage.setItem(COMM_OPEN, commOpen() ? '0' : '1'); } catch {} return rail();
       case 'settings': return RBE.openSettingsPanel && RBE.openSettingsPanel();
       case 'reveal': state.revealed.add(id); return rerender(id);
@@ -731,6 +767,11 @@
     ui.foot = h('div', { class: 'foot' });
     sr.append(ui.top, h('div', { class: 'wrap' }, ui.rail, h('main', { class: 'col' }, ui.head, ui.list, ui.foot)));
     sr.addEventListener('click', onClick);
+    hover = fast.hover && fast.hover.attach(sr, {
+      sub: () => (route && route.key === 'sub' && !/^(popular|all)$/i.test(route.sub) && !route.sub.includes('+') ? route.sub : ''),
+      joined: name => (comms ? comms.some(x => x.n.toLowerCase() === name.toLowerCase()) : null),
+      join: (m, on) => joinFromCard(m, on)
+    });
     colors();
     document.body.append(host);
   }

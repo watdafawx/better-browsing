@@ -165,3 +165,20 @@ export const THREAD_JSON = JSON.stringify([
   { kind: 'Listing', data: { children: [{ kind: 't1', data: { id: 'k1', name: 't1_k1', author: 'commenter', body: 'First comment', body_html: '<div class="md"><p>First comment</p></div>',
     score: 2, created_utc: 1765000100, replies: '', depth: 0, permalink: THREAD_PATH + 'k1/' } }] } }
 ]);
+// Reddit's hover-card partials (captured 2026-12-11, trimmed): GET /svc/shreddit/community-hover-card/<sub> and
+// /svc/shreddit/user-hover-card/<name>[?subredditName=<sub>], accept: text/vnd.reddit.partial+html
+export const COMMUNITY_HC = name => `<div class="w-[20rem]"><div class="relative"><div class="h-[64px]"><img src="https://styles.redditmedia.com/t5_1/styles/bannerBackgroundImage_x.jpg" alt="A banner for the subreddit" loading="lazy"></div>
+<div class="flex"><span><span rpl avatar><span rpl><img src="https://styles.redditmedia.com/t5_1/styles/communityIcon_x.png?width=64" alt="" width="48" loading="lazy"></span></span></span>
+<span><faceplate-tracker source="subreddit_hovercard" action="click" noun="title"><a rpl href="/r/${name}/">r/${name}</a></faceplate-tracker></span>
+<faceplate-tracker source="subreddit_hovercard" action="click" noun="join_signup_cta"><shreddit-join-button subreddit-id="t5_hc1" name="${name}" buttonsize="x-small" button-type="secondary"></shreddit-join-button></faceplate-tracker></div>
+<p class="text-14">About ${name}: a place for <b>tests</b>.</p><hr>
+<div><span><span><faceplate-number number="9061" pretty></faceplate-number></span><span>Weekly visitors</span></span>
+<span data-testid="community-hover-card:active-count"><span><faceplate-number number="790" pretty></faceplate-number></span><span><span> Weekly contributions </span></span></span></div></div></div>`;
+export const USER_HC = name => `<faceplate-loader name="UserHoverCard_x" src="concat:a" loading="eager"><script>window.__hcScriptRan = true;</script></faceplate-loader>
+<div class="flex" data-testid="user-hover-card"><div><div><div><faceplate-tracker noun="user_avatar"><a rpl href="/user/${name}/" target="_blank"><span rpl avatar><span rpl><img src="https://styles.redditmedia.com/t5_2/styles/profileIcon_x.png" alt="u/${name} avatar" loading="eager"></span></span></a></faceplate-tracker></div>
+<div><div><div><faceplate-tracker noun="user_profile"><a rpl href="/user/${name}/" target="_blank"><span dir="auto" data-testid="nameplate"><span>Display ${name}</span></span></a></faceplate-tracker></div></div>
+<div><span dir="auto">u/${name}</span></div><div><time datetime="2005-06-06T00:00:00.000Z" data-testid="cake-day" title="Monday, June 6, 2005"> Jun 6, 2005 </time></div></div></div>
+<span class="mt-md whitespace-normal">Bio of ${name}</span>
+<div><div><span data-testid="karma-number"> 184,836 </span><div> Post karma </div></div><div><span data-testid="karma-number"> 756,633 </span><div> Comment karma </div></div></div>
+<div><follow-button redditor-id="t2_hc" is-desktop is-logged-in><div slot="button-unfollow" hidden><button>Unfollow</button></div><div slot="button-follow"><button>Follow</button></div></follow-button>
+<reddit-chat-anchor><a rpl aria-label="Open chat" data-testid="private-chat-button" href="https://chat.reddit.com/user/t2_hc" target="_blank">Start Chat</a></reddit-chat-anchor></div></div></div>`;

@@ -14,7 +14,7 @@ import path from 'path';
 import fs from 'fs';
 import { LEFTNAV, LEFTNAV_P, HOME_DOC, HOME_NEXT, HOME_NEXT2, HOME_P2, HOME_P3, HOME_RELOAD, RELOAD_P1, SUB_DOC, SUB_RELOAD, SUB_RELOAD_P, SUB_NEXT, NOFEED_DOC, STREAM_DOC,
   USER_DOC, USER_NEXT, USER_P2, USER_POSTS_DOC, SEARCH_DOC, SEARCH_NEXT, SEARCH_P2, SEARCH_NEW_DOC, SEARCH_SUB_DOC, SEARCH_EMPTY_DOC,
-  THREAD_PATH, THREAD_DOC, THREAD_JSON } from './lib/reddit-fixtures.mjs';
+  THREAD_PATH, THREAD_DOC, THREAD_JSON, COMMUNITY_HC, USER_HC } from './lib/reddit-fixtures.mjs';
 
 const usFile = path.resolve(process.argv[2] || process.env.US_FILE || 'dist/better-browsing-reddit.user.js');
 if (!fs.existsSync(usFile)) { console.log('FAIL userscript built: ' + usFile + ' missing (npm run build)'); process.exit(1); }
@@ -45,6 +45,8 @@ async function serve(route) {
     if (state.failWrites) return route.fulfill({ status: 500, contentType: 'application/json', body: '{}' });
     return route.fulfill({ status: 200, contentType: 'application/json', body: '{"data":{"result":{"ok":true}}}' });
   }
+  const hc = /^\/svc\/shreddit\/(community|user)-hover-card\/(\w+)$/.exec(u.pathname);
+  if (hc) return route.fulfill({ status: 200, headers: { 'content-type': 'text/vnd.reddit.partial+html; charset=utf-8' }, body: hc[1] === 'community' ? COMMUNITY_HC(hc[2]) : USER_HC(hc[2]) });
   if (rel === LEFTNAV) return route.fulfill({ status: 200, headers: { 'content-type': 'text/vnd.reddit.partial+html; charset=utf-8' }, body: LEFTNAV_P });
   if (rel === '/' || rel === '/?rbe=native') return html(HOME_DOC);
   if (rel === HOME_NEXT) return html(HOME_P2);
@@ -101,6 +103,55 @@ const shadow = 'rbe-fast';
   const n0 = reqs.filter(x => x.url === '/svc/shreddit/events').length;
   await page.evaluate(() => fetch('/svc/shreddit/events', { method: 'POST', body: '{}' }).catch(() => {}));
   check('events: on Reddit\'s own page the beacon reaches Reddit (its comment box waits on the answer)', reqs.filter(x => x.url === '/svc/shreddit/events').length === n0 + 1);
+  await ctx.close();
+}
+
+// ---------- hover cards (Reddit's own partials, after 500 ms, mouse only) and Clear recent ----------
+{
+  const { ctx, page } = await newPage({ fastUi: true });
+  await page.goto('https://www.reddit.com/');
+  await page.waitForFunction(() => document.querySelector('rbe-fast')?.shadowRoot?.querySelector('.card a.sub'), null, { timeout: 10000 });
+  const at = sel => page.evaluate(s => { const e = document.querySelector('rbe-fast').shadowRoot.querySelector(s); e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return { x: r.left + Math.min(10, r.width / 2), y: r.top + r.height / 2 }; }, sel);
+  const hcReqs = () => reqs.filter(x => x.url.includes('-hover-card/')).map(x => x.url);
+  const n0 = hcReqs().length;
+  let pt = await at('.card a.sub');
+  await page.mouse.move(pt.x, pt.y);
+  await page.waitForTimeout(200);
+  await page.mouse.move(pt.x, pt.y + 200);
+  await page.waitForTimeout(600);
+  check('hover card: a pass over a name shorter than 500 ms asks Reddit for nothing', hcReqs().length === n0, hcReqs());
+  pt = await at('.card a.sub');
+  await page.mouse.move(pt.x, pt.y);
+  await page.waitForFunction(() => document.querySelector('rbe-fast').shadowRoot.querySelector('.hc .hc-n'), null, { timeout: 5000 }).catch(() => {});
+  const sc = await page.evaluate(() => { const c = document.querySelector('rbe-fast').shadowRoot.querySelector('.hc'); return c && { name: c.querySelector('.hc-n')?.textContent, about: c.querySelector('.hc-tx')?.textContent, stats: [...c.querySelectorAll('.hc-st div')].map(d => d.textContent), banner: !!c.querySelector('.hc-ban'), b: !!c.querySelector('.hc-tx b') }; });
+  check('hover card: resting on a community shows its card from Reddit\'s community-hover-card partial (name, about as text, weekly stats, banner)',
+    sc && sc.name === 'r/testsub' && /About testsub/.test(sc.about) && !sc.b && sc.stats.length === 2 && /9\.1k|9061/.test(sc.stats[0]) && /Weekly visitors/.test(sc.stats[0]) && sc.banner &&
+    hcReqs().slice(n0).join() === '/svc/shreddit/community-hover-card/testsub', { sc, reqs: hcReqs() });
+  await page.mouse.move(pt.x, pt.y + 300);
+  await page.waitForTimeout(400);
+  const gone = await page.evaluate(() => !document.querySelector('rbe-fast').shadowRoot.querySelector('.hc'));
+  pt = await at('.card a.sub');
+  await page.mouse.move(pt.x, pt.y);
+  await page.waitForFunction(() => document.querySelector('rbe-fast').shadowRoot.querySelector('.hc .hc-n'), null, { timeout: 5000 }).catch(() => {});
+  check('hover card: it goes once the pointer leaves; a second hover is served from memory (one request per name)', gone && hcReqs().slice(n0).length === 1, hcReqs());
+  await page.mouse.move(5, 5);
+  await page.waitForTimeout(400);
+  pt = await at('.card a[href^="/user/"]');
+  await page.mouse.move(pt.x, pt.y);
+  await page.waitForFunction(() => document.querySelector('rbe-fast').shadowRoot.querySelector('.hc .hc-who'), null, { timeout: 5000 }).catch(() => {});
+  const uc = await page.evaluate(() => { const c = document.querySelector('rbe-fast').shadowRoot.querySelector('.hc'); return c && { text: c.textContent, chat: c.querySelector('a[href^="https://chat.reddit.com/"]')?.getAttribute('href'), ran: !!window.__hcScriptRan }; });
+  check('hover card: a user shows display name, u/name, cake day, bio, karma, Profile and Chat; the partial\'s scripts never run',
+    uc && /Display some_author/.test(uc.text) && /u\/some_author/.test(uc.text) && /Jun 6, 2005/.test(uc.text) && /Bio of some_author/.test(uc.text) && /184,836/.test(uc.text) && /Comment karma/.test(uc.text) &&
+    uc.chat === 'https://chat.reddit.com/user/t2_hc' && !uc.ran && hcReqs().some(x => x === '/svc/shreddit/user-hover-card/some_author'), { uc, reqs: hcReqs() });
+  await page.mouse.move(5, 5);
+  // Clear recent: visiting a sub puts it in the rail's Recent; Clear empties it
+  await page.evaluate(() => { localStorage.setItem('rbe-fast-subs', JSON.stringify([{ n: 'testsub', i: '' }, { n: 'other', i: '' }])); });
+  await page.goto('https://www.reddit.com/');
+  await page.waitForFunction(() => document.querySelector('rbe-fast')?.shadowRoot?.querySelector('.rail .clr'), null, { timeout: 10000 }).catch(() => {});
+  const before = await page.evaluate(() => document.querySelector('rbe-fast').shadowRoot.querySelectorAll('.rail h4.rhd ~ a.ri').length);
+  await page.evaluate(() => document.querySelector('rbe-fast').shadowRoot.querySelector('.rail .clr').click());
+  const after = await page.evaluate(() => ({ h4: !!document.querySelector('rbe-fast').shadowRoot.querySelector('.rail h4.rhd'), ls: localStorage.getItem('rbe-fast-subs'), text: document.querySelector('rbe-fast').shadowRoot.querySelector('.rail').textContent }));
+  check('rail: Clear empties Recent (the list, its heading and the stored list), Home and Popular stay', before >= 2 && !after.h4 && !after.ls && /Home/.test(after.text) && !/r\/other/.test(after.text), { before, after });
   await ctx.close();
 }
 
