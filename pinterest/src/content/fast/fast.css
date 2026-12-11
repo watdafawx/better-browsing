@@ -160,6 +160,9 @@ dialog.lb.side-off .side{display:none}
 .cm .tx{white-space:pre-wrap;overflow-wrap:anywhere}
 .note{color:var(--fg2);font-size:13px}
 .note a{color:var(--fg);font-weight:600}
+.note a:hover{text-decoration:underline;text-underline-offset:2px}
+/* visited links turn purple like the browser's own (mixed toward the text colour so it reads on any theme) */
+.dom:visited,.desc a:visited{color:color-mix(in srgb,#a77cf2 72%,var(--fg))}
 .prel{padding:14px}
 .rgrid{position:relative;contain:layout}
 .rgrid .card .media{cursor:pointer}

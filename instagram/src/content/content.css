@@ -31,6 +31,9 @@ html.igb-uncrop video.igb-feed-vid {
 /* ---------- captions ---------- */
 a.igb-link { color: #4cb5f9; text-decoration: none; pointer-events: auto; }
 a.igb-link:hover { text-decoration: underline; }
+/* visited links turn purple like the browser's own */
+a.igb-link:visited, .igb-lb-cap a.igb-link:visited, .igb-lb-msg a:visited { color: #b69cf5; }
+.igb-lb-msg a:hover { text-decoration: underline; }
 [data-igb-caption] { cursor: auto !important; user-select: text !important; -webkit-user-select: text !important; }
 [data-igb-caption] a[href] { cursor: pointer !important; }
 .igb-lb-cap a.igb-link { color: #7eb8f0; }
