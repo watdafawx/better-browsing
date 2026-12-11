@@ -132,6 +132,6 @@
     return Object.assign({}, t, s.accent ? { accent: s.accent } : null);
   }
 
-  Object.assign(fast, { routeOf, owns, nativeHref, apply, escape, fail, palette, SORTS, SEARCH_SORTS, isEscaped: () => escaped, broken: () => Object.assign({}, broken) });
+  Object.assign(fast, { routeOf, routeOn, owns, nativeHref, apply, escape, fail, palette, SORTS, SEARCH_SORTS, isEscaped: () => escaped, broken: () => Object.assign({}, broken) });
   fast.route = apply();
 })();

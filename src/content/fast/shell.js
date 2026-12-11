@@ -770,5 +770,6 @@
   else mount();
   fast.go = go;
   fast.toNative = toNative;
+  fast.toFast = toFast;
   fast.state = () => ({ route, url: view && view.url, posts: view ? view.posts.length : 0, next: view ? view.next : '', loading: view && view.loading, err: view && view.err, mounted: list ? list.mounted() : 0, views: views.size });
 })();

@@ -104,8 +104,51 @@
     return [...row.children].some(c => c.getBoundingClientRect().right > window.innerWidth - 2);
   }
 
+  // ---------- ⚡ Fast UI, next to the gear, on Reddit's own pages Fast UI can show ----------
+  // Fast UI off: one click turns it on (settings) and loads this page in it. Fast UI on but left with Native / Alt+Shift+R:
+  // back to it (the same as the corner pill).
+  let bolt = null;
+  function fastable() {
+    const f = RBE.fast;
+    const a = document.documentElement.getAttribute('data-rbe-fast');
+    if (!f || !f.routeOf || (a && a !== 'native')) return false;
+    let r = f.routeOf();
+    if (r && r.key === 'post') r = f.routeOf(r.base);
+    if (!r || !f.routeOn(r) || f.broken()[r.key]) return false;
+    return !RBE.settings.fastUi || f.isEscaped();
+  }
+  async function enterFast() {
+    const f = RBE.fast;
+    if (RBE.settings.fastUi) { f.toFast(); return; }
+    bolt.disabled = true;
+    try {
+      const { settings = {} } = await RBE.api.storage.sync.get('settings');
+      const s = RBE.mergeSettings(settings);
+      s.fastUi = true;
+      delete s.customCss;
+      await RBE.api.storage.sync.set({ settings: s });
+      // flag.js decides at document start from this snapshot: it must say on before the reload
+      try { localStorage.setItem('rbe-settings-snapshot', JSON.stringify(Object.assign({}, RBE.settings, { fastUi: true }))); } catch {}
+    } catch (e) { bolt.disabled = false; RBE.toast('Could not turn Fast UI on'); return; }
+    f.escape(false);
+    const u = new URL(location.href);
+    u.searchParams.delete('rbe');
+    // Reddit's router (a navigate listener) swallows a replace to the same URL: reload that one
+    if (u.href === location.href) location.reload(); else location.replace(u.href);
+  }
+  function placeBolt() {
+    if (!RBE.settings.navGear || !gear || !gear.isConnected || !fastable()) { bolt?.remove(); return; }
+    if (!bolt) {
+      bolt = h('button', { class: 'rbe-root rbe-nav-gear rbe-nav-fast', type: 'button', title: 'Fast UI: a light, instant Reddit (Alt+Shift+R switches back)', 'aria-label': 'Switch to Fast UI' }, '\u26A1');
+      ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'touchstart'].forEach(t => bolt.addEventListener(t, e => e.stopPropagation()));
+      bolt.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); enterFast(); });
+    }
+    if (bolt.previousSibling !== gear || !bolt.isConnected) gear.after(bolt);
+    Object.assign(bolt.style, { width: gear.style.width, height: gear.style.height, padding: gear.style.padding, margin: gear.style.margin, borderRadius: gear.style.borderRadius });
+  }
+
   let t = null;
-  const schedule = () => { if (t) return; t = setTimeout(() => { t = null; placeGear(); }, 400); };
-  RBE.onDomChange(placeGear, 400);
+  const schedule = () => { if (t) return; t = setTimeout(() => { t = null; placeGear(); placeBolt(); }, 400); };
+  RBE.onDomChange(() => { placeGear(); placeBolt(); }, 400);
   RBE.onSettings(() => schedule());
 })();

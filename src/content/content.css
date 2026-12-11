@@ -302,3 +302,5 @@ shreddit-post.rbe-lb-current { outline: 2px dashed var(--rbe-accent, var(--color
 .rbe-btn .rbe-ic { width: 18px; height: 18px; vertical-align: middle; }
 .rbe-c-foot .rbe-linkbtn, .rbe-c-foot a, .rbe-stat { display: inline-flex; align-items: center; gap: 4px; }
 .rbe-cv .rbe-ic { width: 16px; height: 16px; display: block; }
+.rbe-nav-fast { font-size: 17px; line-height: 1; color: #ff4500; }
+.rbe-nav-fast:disabled { opacity: .5; cursor: progress; }
