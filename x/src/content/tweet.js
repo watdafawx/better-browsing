@@ -6,7 +6,7 @@
   const root = document.documentElement;
 
   // ---------- tweet link ----------
-  const embedHost = () => (XBB.settings.embedHost || 'vxtwitter.com').trim().replace(/^https?:\/\//i, '').replace(/\/.*$/, '') || 'vxtwitter.com';
+  const embedHost = () => (XBB.settings.embedHost || 'fix.kyuubi.dev').trim().replace(/^https?:\/\//i, '').replace(/\/.*$/, '') || 'fix.kyuubi.dev';
   // The tweet's own permalink: the date link in its header. A quoted tweet inside it has no such link,
   // and links to other tweets (replies shown above it) belong to a different article.
   function tweetPath(article) {

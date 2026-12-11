@@ -81,7 +81,7 @@ Settings live in each site's `localStorage`, so switching between the extension 
 - **Post translation:** inline in-place translation via X's own translation endpoint with **Show original** toggle, and a gear under any translated post that switches X's own (Grok) auto-translate on or off per language. X sends such posts already translated, so **Show original** flips to the original text X sent along.
 - **Profile hovercards:** hover any avatar, display name, or `@mention` for an instant preview card (bio, follower/following counts, and optimistic Follow/Unfollow).
 - **Zero-JS mode & escape hatch:** blocks X's JS bundles automatically in the extension once Home is learned; press <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>X</kbd> or click **Native X** (or add `?xbb=native`) any time to drop straight back to native X.
-- **Video & tweet QoL:** native video controls with volume memory, one-video-at-a-time, one-click retweet (`Shift`+click for Quote), Like + Retweet button, Discord embed link copy (`vxtwitter.com` / `fxtwitter.com` / `fixupx.com`).
+- **Video & tweet QoL:** native video controls with volume memory, one-video-at-a-time, one-click retweet (`Shift`+click for Quote), Like + Retweet button, Discord embed link copy (`fix.kyuubi.dev` by default, or `vxtwitter.com` / `fxtwitter.com` / `fixupx.com`).
 
 ### Pinterest — [pinterest/README.md](pinterest/README.md)
 - **Fast UI (opt-in):** pre-computed virtualized masonry grid (≤50 DOM nodes even for 5,000+ pins), data-level promoted pin dropping, **Search** (All / Videos / Idea Pins), **Profile** (Boards / Pins), **Board** views, and **Save to board** picker with Create Board.
@@ -90,7 +90,7 @@ Settings live in each site's `localStorage`, so switching between the extension 
 
 ### Instagram — [instagram/README.md](instagram/README.md)
 - **Soft dark Lightbox with comments:** opens grid/feed posts and carousels in a fast viewer with read-only comments (instant preview comments, rate-limit-safe lazy fetch, Load more, expandable replies), wheel/keyboard stepping, and zoom.
-- **Video, downloads & feed:** native video controls with sound, Reels auto-scroll, one-click photo/video/story downloads (`Alt+S` / `D`), **Not interested** button with Undo, and Discord embed link copy (`oginstagram.com` / `vxinstagram.com`).
+- **Video, downloads & feed:** native video controls with sound, Reels auto-scroll, one-click photo/video/story downloads (`Alt+S` / `D`), **Not interested** button with Undo, and Discord embed link copy (`oginstagram.com` / `vxinstagram.com` / `fix.kyuubi.dev`).
 
 ### Reddit
 | Feature | What it does |
@@ -99,7 +99,7 @@ Settings live in each site's `localStorage`, so switching between the extension 
 | **Image viewer** | Softened dark fullscreen lightbox (`#14161c` / `#1a1d26`). Wheel steps through galleries and into next posts, click to zoom, drag to pan, `Ctrl`+wheel zoom, optional vertical strip mode, side text/comments panel, and filmstrip. |
 | **Video** | Autoplay with sound at your volume, muted, or click-to-play; offscreen pause/resume; pauses when tab hides; lazy `hls.js` with audio + Reddit embed fallback (`⧉`). |
 | **Spoilers & NSFW** | Auto-reveal spoilers (`Alt+S`), reveal-all button, and NSFW show/blur/hide (`Alt+N`). |
-| **Looks & Quick bar** | 9 themes + custom accent, layout presets (cards, compact, wide feed, hide sidebars/ads), custom CSS, export/import settings, floating quick bar, and Discord embed link copy (`redditez.com` / `vxreddit.com`). |
+| **Looks & Quick bar** | 9 themes + custom accent, layout presets (cards, compact, wide feed, hide sidebars/ads), custom CSS, export/import settings, floating quick bar, and Discord embed link copy (`fix.kyuubi.dev` by default, or `redditez.com` / `vxreddit.com`). |
 
 ## Keyboard shortcuts
 

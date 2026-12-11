@@ -794,7 +794,7 @@ try {
   await page.locator('.igb-tools .igb-embed-btn').click().catch(() => {});
   await page.waitForTimeout(300);
   const clip2 = await page.evaluate(() => navigator.clipboard.readText().catch(() => ''));
-  check('embed domain picker changes the copied link', hostSaved === 'vxinstagram.com' && hostOptions === 4 && /^https:\/\/vxinstagram\.com\/reel\/VIDEOBBBBBB\//.test(clip2), { hostSaved, hostOptions, clip2 });
+  check('embed domain picker changes the copied link', hostSaved === 'vxinstagram.com' && hostOptions === 5 && /^https:\/\/vxinstagram\.com\/reel\/VIDEOBBBBBB\//.test(clip2), { hostSaved, hostOptions, clip2 });
 } catch (e) {
   check('settings change reaches the page', false, 'panel not reachable: ' + e.message);
 }

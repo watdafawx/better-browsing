@@ -36,7 +36,8 @@ RBE.DEFAULTS = {
   showAvatars: true,           // user pictures + subreddit icons in the viewer and lightbox
   quickBar: true,              // small floating toolbar on Reddit pages
   embedLink: true,             // 🔗 button: copy a link that Discord shows as an embed
-  embedHost: 'redditez.com',   // embed-fixer domain for that link (popup offers redditez.com, vxreddit.com, rxddit.com; rxddit was down in Nov 2026)
+  embedHost: 'fix.kyuubi.dev', // embed-fixer domain for that link (the user's own fixer; popup also offers redditez.com, vxreddit.com, rxddit.com)
+  embedHostV: 2,               // 2: a stored embedHost still on the old default (redditez.com) moved to fix.kyuubi.dev once
 
   // Fast UI (beta): our own light feed pages instead of Reddit's (FAST-UI-PLAN.md)
   fastUi: false,
@@ -78,6 +79,8 @@ RBE.THEMES = {
 RBE.mergeSettings = function (stored) {
   const d = RBE.DEFAULTS;
   const s = Object.assign({}, d, stored || {});
+  // once: settings saved before v1.10.7 hold the old default embed domain; a domain picked by hand stays
+  if (stored && !(stored.embedHostV >= 2)) { if (stored.embedHost === 'redditez.com') s.embedHost = d.embedHost; s.embedHostV = 2; }
   s.presets = Object.assign({}, d.presets, (stored && stored.presets) || {});
   s.fastUiRoutes = Object.assign({}, d.fastUiRoutes, (stored && stored.fastUiRoutes) || {});
   return s;

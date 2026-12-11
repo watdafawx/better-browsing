@@ -10,7 +10,7 @@ The X part of Better Browsing, published as its own userscript, **Better Browsin
 - **Sound on by default** at your volume (40% to start). Browsers only allow sound after a click or key press on the page; until then videos play muted and unmute on the first one. X mutes videos on its own; those page-made mutes are ignored. Volume you set with the controls carries to the next videos until the page reloads. Modes: play with sound, always muted, no autoplay, or hands off.
 - **One-click retweet**: Retweet and Undo repost skip the menu. <kbd>Shift</kbd>+click shows it (for Quote).
 - **Like + Retweet** button in the action bar; click again to undo both.
-- **Copy link for Discord** (link icon in the action bar): copies `https://vxtwitter.com/<user>/status/<id>`, which Discord shows as an embed with the picture or a playable video. The domain is a setting (`vxtwitter.com`, `fxtwitter.com`, `fixupx.com`, `fixvx.com` suggested).
+- **Copy link for Discord** (link icon in the action bar): copies `https://fix.kyuubi.dev/<user>/status/<id>`, which Discord shows as an embed with the picture or a playable video. The domain is a setting (`fix.kyuubi.dev` by default; `vxtwitter.com`, `fxtwitter.com`, `fixupx.com`, `fixvx.com` suggested).
 - **Lighter page**: removes backdrop blur effects.
 
 Settings: the gear after the last link in X's left sidebar, or <kbd>Alt</kbd>+<kbd>W</kbd> on any x.com page. They live in the page's localStorage (`xbb-userscript-settings`).

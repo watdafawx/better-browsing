@@ -332,7 +332,7 @@ const scrollToTweet = (page, id, block = 'center') => page.evaluate(([id, block]
   const copied = await page.evaluate(() => XBB.fast.lastCopy);
   const clip = FF ? copied : await page.evaluate(() => navigator.clipboard.readText()).catch(() => null);
   pr = await pressed(page, '1001', 'copy');
-  check('action: Copy embed link copies the vxtwitter link', copied === 'https://vxtwitter.com/alice/status/1001' && clip === copied && pr.done, { copied, clip, pr });
+  check('action: Copy embed link copies the fix.kyuubi.dev link', copied === 'https://fix.kyuubi.dev/alice/status/1001' && clip === copied && pr.done, { copied, clip, pr });
 
   // Following tab
   await page.locator('xbb-fast .tabs [data-tab="following"]').click();

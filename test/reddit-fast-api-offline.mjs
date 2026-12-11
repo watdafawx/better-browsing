@@ -137,6 +137,10 @@ try {
 
   // ---------- streamed documents and redirects ----------
   i = mark();
+  const eh = await E(() => [RBE.mergeSettings({ embedHost: 'redditez.com' }).embedHost, RBE.mergeSettings({ embedHost: 'vxreddit.com' }).embedHost,
+    RBE.mergeSettings({ embedHost: 'redditez.com', embedHostV: 2 }).embedHost, RBE.mergeSettings({}).embedHost, RBE.mergeSettings({ embedHost: 'redditez.com' }).embedHostV]);
+  check('settings: a saved embed domain still on the old default (redditez.com) moves to fix.kyuubi.dev once; one picked by hand, or picked again after, stays',
+    eh.join() === 'fix.kyuubi.dev,vxreddit.com,redditez.com,fix.kyuubi.dev,2', eh);
   const st = await E(() => RBE.fast.api.first('/r/streamsub/', { seen: new Set() }));
   check('streamed document: the feed and header inside nested <template for> chunks are read', st.ok && st.posts.map(p => p.id).join() === 't3_fff001,t3_fff002' &&
     st.sub && st.sub.name === 'streamsub' && st.sub.joined && since(i).length === 1, { kind: st.kind, why: st.why, ids: st.posts.map(p => p.id), sub: st.sub });

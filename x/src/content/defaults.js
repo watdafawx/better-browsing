@@ -15,7 +15,8 @@ XBB.DEFAULTS = {
   quickRetweet: true,         // Retweet / Undo repost skips the menu (Shift+click shows it, e.g. for Quote)
   likeRetweet: true,          // button that likes and retweets in one click
   embedLink: true,            // link button: copy a tweet link that Discord shows as an embed
-  embedHost: 'vxtwitter.com', // embed-fixer domain used in that link
+  embedHost: 'fix.kyuubi.dev', // embed-fixer domain used in that link (the user's own fixer; vxtwitter.com and others in the popup)
+  embedHostV: 2,               // 2: a stored embedHost still on the old default (vxtwitter.com) moved to fix.kyuubi.dev once
 
   // Fast UI (opt-in, beta): our own light Home timeline over X's hidden app (x/FAST-UI-PLAN.md)
   fastUi: false,
@@ -29,7 +30,12 @@ XBB.DEFAULTS = {
   settingsGear: true          // settings entry in X's left sidebar (Alt+W works either way)
 };
 
-XBB.mergeSettings = stored => Object.assign({}, XBB.DEFAULTS, stored || {});
+XBB.mergeSettings = stored => {
+  const s = Object.assign({}, XBB.DEFAULTS, stored || {});
+  // once: settings saved earlier hold the old default embed domain; a domain picked by hand stays
+  if (stored && !(stored.embedHostV >= 2)) { if (stored.embedHost === 'vxtwitter.com') s.embedHost = XBB.DEFAULTS.embedHost; s.embedHostV = 2; }
+  return s;
+};
 
 XBB.loadSettings = async function () {
   const sync = await XBB.api?.storage?.sync.get('settings').catch(() => ({}));

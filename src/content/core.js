@@ -234,7 +234,7 @@
   // Discord shows poor previews for reddit.com links (no video); an embed-fixer domain serves the same
   // path with the tags Discord reads. The domain is a setting because these services come and go.
   RBE.embedUrl = function (permalink) {
-    const host = String(RBE.settings?.embedHost || 'redditez.com').trim().replace(/^https?:\/\//i, '').replace(/\/.*$/, '') || 'redditez.com';
+    const host = String(RBE.settings?.embedHost || 'fix.kyuubi.dev').trim().replace(/^https?:\/\//i, '').replace(/\/.*$/, '') || 'fix.kyuubi.dev';
     const path = new URL(permalink, 'https://www.reddit.com').pathname;
     return `https://${host}${path}`;
   };

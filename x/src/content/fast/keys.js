@@ -4,7 +4,7 @@
      o / Enter    open the focused post in the thread drawer
      m            open its media in the lightbox
      l / t / b    like / retweet / bookmark it
-     c            copy its embed (vxtwitter) link
+     c            copy its embed (fix.kyuubi.dev by default) link
      Esc          the lightbox, else the drawer, else the focus ring (lightbox.js and drawer.js handle the first two)
      /            the search box
      .            show the new posts waiting behind the pill
