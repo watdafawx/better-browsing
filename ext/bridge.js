@@ -57,7 +57,7 @@
     const say = (set, valid) => {
       inp.placeholder = !set ? 'not set' : valid === false ? 'REJECTED by ' + PUSH_HOST + ': paste it again' : valid ? 'set and accepted by the server' : 'set (paste to replace, clear to remove)';
     };
-    hint.textContent = 'With a key and the embed domain on ' + PUSH_HOST + ', Copy for Discord also uploads the post (text and media links, as this browser sees it) to that server, so age-restricted and login-only posts embed too. Anyone with the link can see an upload. Kept by the extension only.';
+    hint.textContent = 'With a key, the fox button also uploads the post (text and media links, as this browser sees it) to ' + PUSH_HOST + ', so age-restricted and login-only posts embed too. Anyone with the link can see an upload. The key stays in the extension.';
     send({ type: 'bb-push-key' }).then(r => say(!!(r && r.set)));
     inp.addEventListener('change', async () => {
       const v = inp.value.trim();
