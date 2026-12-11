@@ -1,4 +1,4 @@
-# Live testing in the user's Chrome
+# Live testing in the user's Chrome (and Zen/Firefox)
 
 The offline suites (`npm test`, `test:reddit:*`, `test:ext`, …) test fixtures, not the real sites. For a change to one
 site, the main check is **live, in the user's own logged-in Chrome, through Browser MCP**. Then run that site's offline
@@ -32,8 +32,10 @@ A `--dev` build (`npm run dev:ext`) skips the `build.json` check and only polls 
 leave a dev build on disk without its server running: finish with a prod `npm run build:ext`. No trip to
 `chrome://extensions` is needed for either.
 
-Firefox is not checked live. Its `.xpi` comes from CI (`release-firefox.yml`). Use `BROWSER=firefox` on the offline
-tests.
+Firefox: its `.xpi` comes from CI (`release-firefox.yml`), never a local build, and the user's Zen does **not**
+auto-update the extension. A live check of a Firefox-only problem (or anything while Browser MCP is down) goes through
+**foxmcp** (below), on whatever extension version the user has installed: say which version that was. Use
+`BROWSER=firefox` on the offline tests either way.
 
 ## Browser MCP basics
 
@@ -61,6 +63,31 @@ error.
 - **Console noise**: hundreds of CSP font errors and `ERR_BLOCKED_BY_CLIENT` lines are normal (Zero-JS and the noise
   rules). Look for our `[RBE]` lines.
 - **Screenshots**: `screenshot` after a `wait`. The lightbox and the side panel can be cut off at the window's width.
+
+## foxmcp (the user's Zen / Firefox)
+
+Use it when a bug is Firefox-only, or as a fallback when Browser MCP won't start (its `tools/list` times out). Reddit's
+own pages (`?rbe=native`) behave the same in either browser, so request-shape captures work there too. The same
+allowed/never table applies.
+
+- **Calling it**: through mcpm, `mcp__mcpm__mcpm_call` with `server: "foxmcp"` (list its tools with
+  `mcpm_list_tools {server: "foxmcp"}`).
+- **Start**: `profiles_list {populate: false}` gives the `profile_id`. IDs change on every reconnect, so call it again
+  after one.
+- **Tabs**: open your own with `tabs_create {profile_id, url, active: false}` rather than taking over the user's. Use
+  `navigation_go_to_url` to move it, and `tabs_close` it when done.
+- **Reading state**: `content_execute_script {profile_id, tab_id, code}`. `code` is an expression; wrap it in an IIFE,
+  `async` works. It runs in a content-script sandbox: **`fetch` needs an absolute URL**
+  (`location.origin + '/svc/...'`), and the page's own JS globals are not visible (DOM, `localStorage` and open
+  shadow roots are).
+- **Partials** (`/svc/shreddit/...`): send `accept: text/vnd.reddit.partial+html, text/html;q=0.9`, or Reddit answers
+  with a whole HTML page.
+- **Other tools**: `tabs_capture_screenshot`, `content_get_text`, and `requests_start_monitoring` →
+  `requests_list_captured` → `requests_get_content` to watch what a page sends. Never print cookies or tokens from
+  captured headers.
+- **Which build**: `extension-preferences.json` / `extensions.json` in the Zen profile (`%APPDATA%\zen\Profiles\*`)
+  show the granted origins and the installed version. A fix from a newer release isn't there until the user installs
+  the CI `.xpi`.
 
 ## The test subreddit: r/foxywoxy
 

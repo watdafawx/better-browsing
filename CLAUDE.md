@@ -17,7 +17,7 @@ in its doc (or a new doc + row), not in this file.
 | Reddit | `src/` | [reddit.md](docs/agents/reddit.md) |
 | X, X Fast UI | `x/` | [x.md](docs/agents/x.md) |
 | Pinterest, Pinterest Fast UI | `pinterest/` | [pinterest.md](docs/agents/pinterest.md) |
-| Live checks in the user's Chrome (Browser MCP), how Chrome picks up a build, the test subreddit, capturing Reddit's requests | any site change | [live-testing.md](docs/agents/live-testing.md) |
+| Live checks in the user's Chrome (Browser MCP) and Zen/Firefox (foxmcp), how Chrome picks up a build, the test subreddit, capturing Reddit's requests | any site change | [live-testing.md](docs/agents/live-testing.md) |
 
 ## Commands
 
