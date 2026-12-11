@@ -4,6 +4,11 @@
   -webkit-font-smoothing: antialiased; }
 * { box-sizing: border-box; }
 a { color: inherit; text-decoration: none; }
+/* text links act like the browser's: underline on hover, a visited colour (purple, mixed toward the text colour so
+   it reads on any theme). Buttons, pills, chips, tabs and media boxes that are <a> keep their own look. */
+:host { --visited: color-mix(in srgb, #a77cf2 72%, var(--text)); }
+.ti:hover, .tx a:hover, .lnk:hover, .linkcard:hover .dom, .desc a:hover, .meta a:hover { text-decoration: underline; }
+.ti:visited, .tx a:visited, .card.seen .ti:visited { color: var(--visited); }
 button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; padding: 0; }
 [hidden] { display: none !important; }
 

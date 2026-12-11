@@ -123,6 +123,8 @@ shreddit-post.rbe-lb-current { outline: 2px dashed var(--rbe-accent, var(--color
 .rbe-root .md { line-height: 1.55; word-wrap: break-word; overflow-wrap: anywhere; }
 .rbe-root .md p { margin: 0 0 .6em; }
 .rbe-root .md a { color: var(--b-accent); }
+.rbe-root .md a:hover { text-decoration: underline; }
+.rbe-root .md a:visited { color: color-mix(in srgb, #a77cf2 72%, var(--b-text, currentColor)); }
 .rbe-root .md blockquote { margin: .4em 0; padding: 0 0 0 12px; border-left: 3px solid var(--b-border); color: var(--b-weak); }
 .rbe-root .md pre { background: var(--b-card); padding: 10px; border-radius: 8px; overflow-x: auto; font-size: 13px; }
 .rbe-root .md code { background: var(--b-card); padding: 1px 4px; border-radius: 4px; font-size: .9em; }
