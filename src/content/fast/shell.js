@@ -215,7 +215,7 @@
     const special = /^(popular|all)$/i.test(r.sub) || r.sub.includes('+');
     const base = '/r/' + r.sub + '/';
     const sorts = [['', 'Best'], ['hot', 'Hot'], ['new', 'New'], ['top', 'Top'], ['rising', 'Rising']];
-    ui.head.replaceChildren(
+    ui.head.replaceChildren(...[         // replaceChildren prints a null as the text "null": filtered below
       special ? null : h('div', { class: 'subhdr' },
         R().icon(name, icon, 56),
         h('div', { class: 'grow' }, h('h1', null, 'r/' + name), meta ? h('div', { class: 'meta' }, meta) : null,
@@ -224,7 +224,7 @@
       h('div', { class: 'sorts' }, ...sorts.filter(([k]) => !(special && k === '')).map(([k, t]) => {
         const on = (r.sort || (special ? 'hot' : '')) === k;
         return h('a', { class: 'chip' + (on ? ' on' : ''), href: base + (k ? k + '/' : ''), 'data-go': '' }, t);
-      })));
+      }))].filter(Boolean));
   }
   function userHeader(r, u) {
     const name = (u && u.name) || r.user;
