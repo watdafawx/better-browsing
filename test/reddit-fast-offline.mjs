@@ -26,7 +26,11 @@ const check = (name, cond, detail) => { ok[name] = !!cond; r[name] = detail; };
 // ---------- fake backend ----------
 const reqs = [];
 const writes = [];
-const state = { failWrites: false, joined: false };
+const state = { failWrites: false, joined: false, seen: false };
+const body0 = req => { try { return JSON.parse(req.postData() || 'null'); } catch { return null; } };
+const NOTE_PATH = '/r/testsub/comments/ttt001/a_thread/c0mmentid13ch/';   // 13 characters, like Reddit's new comment ids
+const INBOX = seen => ['1', '2'].map(n => `<notification-item notification-id="0000000${n}-aaaa-bbbb" message-type="COMMENT_REPLY" ${seen || n === '2' ? 'is-viewed="true"' : ''}><rpl-inbox-row><div slot="leading"><img src="https://www.redditstatic.com/avatars/defaults/v2/avatar_default_0.png" alt=""></div><a href="https://www.reddit.com${NOTE_PATH}?context=1"><div data-testid="title"><span>u/someone replied ${n}</span></div><div data-testid="body"><span>body ${n}</span><span data-testid="sent-at"><faceplate-timeago ts="2026-12-06T10:00:00.000Z"><time>1d ago</time></faceplate-timeago></span></div></a></rpl-inbox-row></notification-item>`).join('') +
+  '<mark-all-notifications-seen last-sent-at="2026-12-13T07:45:51.353000+0000"></mark-all-notifications-seen>';
 async function serve(route) {
   const req = route.request();
   const u = new URL(req.url());
@@ -36,6 +40,7 @@ async function serve(route) {
   if (/\.(png|jpe?g|webp|gif|m3u8|mp4|vtt)$/i.test(u.pathname) || /redd\.it|redditmedia|redditstatic|evil\.test|youtube/.test(u.host)) return route.fulfill({ status: 204, body: '' });
   reqs.push({ m: req.method(), url: rel });
   const html = (body, status = 200) => route.fulfill({ status, headers: { 'content-type': 'text/html; charset=utf-8' }, body });
+  if (body0(req)?.operation === 'UpdateInboxActivitySeenState') state.seen = true;
   if (u.pathname === '/svc/shreddit/graphql') {
     let body = null;
     try { body = JSON.parse(req.postData() || 'null'); } catch {}
@@ -47,6 +52,10 @@ async function serve(route) {
   }
   const hc = /^\/svc\/shreddit\/(community|user)-hover-card\/(\w+)$/.exec(u.pathname);
   if (hc) return route.fulfill({ status: 200, headers: { 'content-type': 'text/vnd.reddit.partial+html; charset=utf-8' }, body: hc[1] === 'community' ? COMMUNITY_HC(hc[2], hc[2] === 'testsub') : USER_HC(hc[2]) });
+  // notifications: the inbox partial and the unread count, as captured 2026-12-13
+  const partialHtml = body => route.fulfill({ status: 200, headers: { 'content-type': 'text/vnd.reddit.partial+html; charset=utf-8' }, body });
+  if (u.pathname === '/svc/shreddit/notifications-inbox-content/20/route') return partialHtml(INBOX(state.seen));
+  if (u.pathname === '/svc/shreddit/header-action-item-inbox') return partialHtml(`<faceplate-tracker noun="inbox" data-faceplate-tracking-context='{"inbox":{"badgeCount":"${state.seen ? 0 : 2}"}}'><a href="/notifications">inbox</a></faceplate-tracker>`);
   if (rel === LEFTNAV) return route.fulfill({ status: 200, headers: { 'content-type': 'text/vnd.reddit.partial+html; charset=utf-8' }, body: LEFTNAV_P });
   if (rel === '/' || rel === '/?rbe=native') return html(HOME_DOC);
   if (rel === HOME_NEXT) return html(HOME_P2);
@@ -66,7 +75,7 @@ async function serve(route) {
   if (u.pathname === '/search/' && u.searchParams.get('q') === 'zzz') return html(SEARCH_EMPTY_DOC);
   if (u.pathname === '/search/' && u.searchParams.get('q') === 'deck') return html(u.searchParams.get('sort') === 'new' ? SEARCH_NEW_DOC : SEARCH_DOC);
   if (u.pathname === THREAD_PATH) return html(THREAD_DOC);
-  if (u.pathname === THREAD_PATH.replace(/\/$/, '') + '.json') return route.fulfill({ status: 200, contentType: 'application/json', body: THREAD_JSON });
+  if (u.pathname === THREAD_PATH.replace(/\/$/, '') + '.json' || u.pathname === NOTE_PATH.replace(/\/$/, '') + '.json') return route.fulfill({ status: 200, contentType: 'application/json', body: THREAD_JSON });
   return html('not found', 404);
 }
 
@@ -152,6 +161,31 @@ const shadow = 'rbe-fast';
   await page.evaluate(() => document.querySelector('rbe-fast').shadowRoot.querySelector('.rail .clr').click());
   const after = await page.evaluate(() => ({ h4: !!document.querySelector('rbe-fast').shadowRoot.querySelector('.rail h4.rhd'), ls: localStorage.getItem('rbe-fast-subs'), text: document.querySelector('rbe-fast').shadowRoot.querySelector('.rail').textContent }));
   check('rail: Clear empties Recent (the list, its heading and the stored list), Home and Popular stay', before >= 2 && !after.h4 && !after.ls && /Home/.test(after.text) && !/r\/other/.test(after.text), { before, after });
+  await ctx.close();
+}
+
+// ---------- notifications popout (the bell), and a 13-character comment permalink ----------
+{
+  const { ctx, page } = await newPage({ fastUi: true });
+  await ctx.addCookies([{ name: 'csrf_token', value: 'tok123', domain: 'www.reddit.com', path: '/' }]);
+  const n0 = reqs.length, w0 = writes.length;
+  await page.goto('https://www.reddit.com/');
+  await page.waitForFunction(() => document.querySelector('rbe-fast')?.shadowRoot?.querySelector('.bell .n:not([hidden])'), null, { timeout: 8000 }).catch(() => {});
+  const E = f => page.evaluate(f);
+  const badge = await E(() => document.querySelector('rbe-fast').shadowRoot.querySelector('.bell .n')?.textContent);
+  const asked = () => reqs.slice(n0).map(x => x.url).filter(u => /notifications-inbox|header-action-item-inbox/.test(u));
+  check('notifications: the bell shows the unread count (asked once when the page says nothing), the list not loaded yet', badge === '2' && asked().join() === '/svc/shreddit/header-action-item-inbox?render-mode=partial', { badge, asked: asked() });
+  await E(() => document.querySelector('rbe-fast').shadowRoot.querySelector('.bell').click());
+  await page.waitForTimeout(600);
+  const list = await E(() => { const s = document.querySelector('rbe-fast').shadowRoot, p = s.querySelector('.ntf'); return { open: p.matches(':popover-open'), hidden: s.querySelector('.bell .n').hidden, rows: [...p.querySelectorAll('.ni')].map(n => n.className + '|' + n.querySelector('.ni-t').textContent + '|' + n.querySelector('.ni-b').textContent + '|' + !!n.querySelector('.ni-w').textContent) }; });
+  const seenW = writes.slice(w0).filter(w => w?.operation === 'UpdateInboxActivitySeenState');
+  check('notifications: opening lists them (new ones marked), tells Reddit they are seen once, and clears the badge', list.open && list.hidden && list.rows.join() === 'ni unread|u/someone replied 1|body 1|true,ni|u/someone replied 2|body 2|true' &&
+    seenW.length === 1 && seenW[0].variables.input.lastSentAt === '2026-12-13T07:45:51.353000+0000' && seenW[0].csrf_token === 'tok123', { list, seenW });
+  await E(() => { window.__same = 1; document.querySelector('rbe-fast').shadowRoot.querySelector('.ntf .ni').click(); });
+  await page.waitForTimeout(800);
+  const op = await E(() => ({ same: window.__same === 1, path: location.pathname, viewer: RBE.viewerOpen(), open: document.querySelector('rbe-fast').shadowRoot.querySelector('.ntf').matches(':popover-open') }));
+  const readW = writes.slice(w0).filter(w => w?.operation === 'MarkNotificationRead');
+  check('notifications: one opens its 13-character comment permalink in the drawer (no page load), marked read', op.same && op.viewer && !op.open && op.path === NOTE_PATH && readW.length === 1 && readW[0].variables.input.notificationId === '00000001-aaaa-bbbb', { op, readW });
   await ctx.close();
 }
 
@@ -328,7 +362,7 @@ try {
   await E(() => RBE.fast.go('/r/testsub/'));
   await page.waitForFunction(() => document.querySelector('rbe-fast').shadowRoot.querySelector('.card[data-id="t3_eee001"]'), null, { timeout: 5000 });
   const h2 = await E(() => { const s = document.querySelector('rbe-fast').shadowRoot; return { meta: s.querySelector('.subhdr .meta')?.textContent || '', join: s.querySelector('.join')?.textContent }; });
-  check('reload partial: the learned URL instead of the document, header (counts, Joined) from the cache', since(i)[0]?.url === SUB_RELOAD && !docs(since(i)).length && h2.meta && h2.join === 'Joined', { reqs: since(i), h2 });
+  check('reload partial: the learned URL instead of the document, header (counts, Joined) from the cache', since(i).filter(x => !x.url.includes('header-action-item-inbox'))[0]?.url === SUB_RELOAD && !docs(since(i)).length && h2.meta && h2.join === 'Joined', { reqs: since(i), h2 });
 
   // ---------- streamed document ----------
   await E(() => RBE.fast.go('/r/streamsub/'));

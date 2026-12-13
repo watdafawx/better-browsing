@@ -316,12 +316,14 @@
     if (view) view.y = scrollY;
     closeOverlays();
     if (push) history.pushState({ rbe: 1 }, '', r.url);
+    if (push && ui.ntf) ui.ntf.refresh();
     let v = views.get(r.url);
     if (!v) { v = newView(r); views.set(r.url, v); if (views.size > 10) views.delete(views.keys().next().value); }
     document.documentElement.setAttribute('data-rbe-fast', r.key);
     showView(v, push ? 0 : v.y);
   }
   function closeOverlays() {
+    try { if (ui.ntf) ui.ntf.close(); } catch {}
     try { if (hover) hover.close(); } catch {}
     try { if (RBE.lightboxOpen && RBE.lightboxOpen()) RBE.closeLightbox(); } catch {}
     try { if (RBE.viewerOpen && RBE.viewerOpen()) RBE.closeViewer(true); } catch {}
@@ -678,6 +680,8 @@
     const t = e.composedPath()[0];
     if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
     if (document.getElementById('rbe-settings-panel') || document.querySelector('.rbe-panel-open')) return;
+    // the notifications popout: Enter and Esc are its own, no card moves or votes under it
+    if (ui.ntf && ui.ntf.isOpen()) { if (/^[a-z]$/i.test(e.key)) { e.preventDefault(); e.stopImmediatePropagation(); } return; }
     const id = () => current();
     const k = e.key;
     let done = true;
@@ -761,10 +765,12 @@
       go((inSub ? '/r/' + inSub : '') + '/search/?' + p);
     });
     ui.tabs = h('nav', { class: 'tabs' });
+    ui.ntf = fast.notifications && fast.writes.signedIn() ? fast.notifications.attach(sr, { go: url => go(url) }) : null;
     ui.top = h('header', { class: 'top' },
       h('a', { class: 'logo', href: '/', 'data-go': '', title: 'Home' }, 'reddit', h('b', null, '⚡')),
       ui.tabs,
       h('div', { class: 'search' }, ui.search),
+      ui.ntf ? ui.ntf.button : null,
       h('button', { class: 'tbtn', 'data-act': 'settings', title: 'Better Browsing settings' }, '⚙', h('span', { class: 'lbl' }, 'Settings')),
       h('button', { class: 'tbtn', 'data-act': 'native', title: 'Show Reddit’s own page (Alt+Shift+R)' }, '↩', h('span', { class: 'lbl' }, 'Native Reddit')));
     ui.rail = h('nav', { class: 'rail' });

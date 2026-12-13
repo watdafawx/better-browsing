@@ -12,7 +12,7 @@
   const RBE = globalThis.RBE;
   const KEY = 'rbe-icons-v1';
   const WANT = ['upvote', 'upvote-fill', 'downvote', 'downvote-fill', 'comment', 'share', 'save', 'hide', 'reply',
-    'edit', 'delete', 'external', 'close', 'arrow-back', 'overflow-horizontal', 'home', 'popular'];
+    'edit', 'delete', 'external', 'close', 'arrow-back', 'overflow-horizontal', 'home', 'popular', 'notifications'];
   const CORE = ['upvote', 'upvote-fill', 'downvote', 'downvote-fill', 'comment', 'save'];
   const D = /^[\d\s.,eE+\-MmLlHhVvCcSsQqTtAaZz]{1,6000}$/;
   const VB = /^-?[\d.]+(?:[\s,]+-?[\d.]+){3}$/;

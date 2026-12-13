@@ -23,7 +23,7 @@
   const USER = /^\/(?:user|u)\/([A-Za-z0-9_-]{2,40})\/?(?:(submitted|comments)\/?)?$/i;
   const SEARCH = /^(?:\/r\/([A-Za-z0-9_]{2,200}))?\/search\/?$/i;
   const SEARCH_SORTS = ['relevance', 'hot', 'top', 'new', 'comments'];
-  const POST = /^\/(?:(r|u|user)\/([A-Za-z0-9_-]{2,200})\/)?comments\/([a-z0-9]{1,12})(?:\/[^/]*(?:\/([a-z0-9]{1,12}))?)?\/?$/i;
+  const POST = /^\/(?:(r|u|user)\/([A-Za-z0-9_-]{2,200})\/)?comments\/([a-z0-9]{1,16})(?:\/[^/]*(?:\/([a-z0-9]{1,16}))?)?\/?$/i;
   const SUB = /^\/r\/([A-Za-z0-9_+]{2,200})\/?(?:(best|hot|new|top|rising|controversial)\/?)?$/i;
 
   function routeOf(url) {

@@ -325,6 +325,11 @@ r.us = { built: true };
     media_metadata: { m1: { status: 'valid', e: 'Image', s: { u: 'https://i.redd.it/one.png', x: 800, y: 600 } }, m2: { status: 'valid', e: 'Image', s: { u: 'https://i.redd.it/two.png', x: 800, y: 600 } } } } }));
   await p2.waitForTimeout(800);
   r.us.lightbox = await p2.evaluate(() => { const lb = document.querySelector('.rbe-lb'); return lb && { fixed: getComputedStyle(lb).position === 'fixed', full: lb.getBoundingClientRect().width === innerWidth, img: [...lb.querySelectorAll('img')].some(i => /one\.png$/.test(i.src)), count: lb.querySelector('.rbe-lb-count')?.textContent }; });
+  // typing in a box in the side column: every letter is typed, nothing steps or hides, and Esc leaves the box first
+  await p2.evaluate(() => { const t = document.createElement('textarea'); t.id = 'typed'; document.querySelector('.rbe-lb-side').append(t); t.focus(); });
+  await p2.keyboard.type('tacjdko ');
+  await p2.keyboard.press('Escape');
+  r.us.typed = await p2.evaluate(() => ({ text: document.getElementById('typed')?.value, open: !!document.querySelector('.rbe-lb'), left: document.activeElement?.id !== 'typed' }));
   await p2.keyboard.press('Escape');
   // a plain .mp4 link: silent in the lightbox before, though the post viewer played it with sound.
   // A start the browser refuses (sound blocked) must come back on the next click, not stay muted.
@@ -858,6 +863,7 @@ const checks = {
   'userscript: Esc closes panel, no page errors': r.us.panelClosed && r.us.errors?.length === 0,
   'userscript: clicks inside the settings panel keep it open': r.us.openAfterClick === 'video',
   'userscript: image lightbox opens with the gallery': !!r.us.lightbox?.fixed && r.us.lightbox.full && r.us.lightbox.img && r.us.lightbox.count === '1/2',
+  'userscript: typing in the lightbox types (no hotkeys), Esc leaves the box first': r.us.typed?.text === 'tacjdko ' && r.us.typed.open && r.us.typed.left,
   'userscript: a plain .mp4 link gets sound in the lightbox, and a refused start comes back on the next click': r.us.mp4?.there && r.us.mp4.blockedMuted === true && r.us.mp4.muted === false && Math.abs(r.us.mp4.vol - 0.1) < 0.01 && r.us.mp4.user === null,
   'userscript: the lightbox hands a Reddit video to Reddit\'s own player and takes it back': r.us.orig?.btn && r.us.orig.video && /^https:\/\/embed\.reddit\.com\/r\/test\/comments\/vvv\/post_vvv\/\?embed=true&showmedia=true/.test(r.us.orig.frame) && !/\.js(\?|$)/.test(r.us.orig.frame) && !r.us.orig.videoAfter && r.us.orig.videoBack && r.us.orig.frameGone,
   'userscript: an embedded player stays the provider\'s iframe; the bar opens the provider page': r.us.embedOut?.frame && r.us.embedOut.href === 'https://www.youtube.com/watch?v=abc',

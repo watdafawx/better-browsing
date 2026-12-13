@@ -74,7 +74,7 @@
 
   // a link that is exactly /r/<name>/ or /user/<name>/ (not a post, not a sort, not the rail)
   function target(a) {
-    if (!a || a.closest('.rail, .hc, .tabs, .top')) return null;
+    if (!a || a.closest('.rail, .hc, .tabs, .top, .ntf')) return null;
     let u;
     try { u = new URL(a.getAttribute('href') || '', location.origin); } catch { return null; }
     if (u.origin !== location.origin) return null;

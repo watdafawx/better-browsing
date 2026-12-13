@@ -201,7 +201,13 @@
       }
       return false;
     }
+    // typing in the comment panel: every key is the box's, and Esc leaves the box before it closes us
+    typing(e) {
+      const t = e.composedPath()[0];
+      return !!t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
+    }
     onKey(e) {
+      if (this.typing(e)) { if (e.key === 'Escape') e.composedPath()[0].blur(); return; }
       if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); this.close(); }
     }
     openPost() {
@@ -370,7 +376,7 @@
     }
     onKey(e) {
       super.onKey(e);
-      if (!this.root.isConnected) return;
+      if (!this.root.isConnected || this.typing(e)) return;
       const k = e.key;
       if (['ArrowRight', 'ArrowDown', 'PageDown', ' ', 'd', 'j'].includes(k)) { e.preventDefault(); e.stopImmediatePropagation(); this.step(1); }
       else if (['ArrowLeft', 'ArrowUp', 'PageUp', 'a', 'k'].includes(k)) { e.preventDefault(); e.stopImmediatePropagation(); this.step(-1); }

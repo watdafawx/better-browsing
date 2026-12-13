@@ -18,6 +18,8 @@
        new <shreddit-comment thingId>. A learned 'create-comment' shape with a field we do not know refuses.
        The reCAPTCHA token comes from Reddit's own site key and action through main-world-api.js; under Zero-JS the
        worker first allows reCAPTCHA for this tab (RBE.ext.allowCaptcha)
+     RBE.fast.writes.seen(lastSentAt) / nread(notificationId)  the inbox (gql UpdateInboxActivitySeenState /
+       MarkNotificationRead, seen 2026-12-13; a learned shape with other input keys refuses)
      RBE.fast.writes.can(action)              a template exists and its breaker is closed
    The template's shape is filled field by field: '{id}' gets the target id, the state field the new state, csrf_token the
    readable csrf_token cookie (double submit, like Reddit's page). A template with any other blank refuses (a new required
@@ -161,6 +163,29 @@
     } catch { return ''; }
   }
 
+  // ---------- notifications ----------
+  // Fixed shapes (captured, like edit): Reddit's own page may never have sent them in this browser
+  function fixed(operation, input) {
+    if (dead[operation]) return Promise.resolve({ ok: false, why: 'stopped' });
+    const t = fast.api && fast.api.writes()['gql:' + operation];
+    const inp = t && t.body && t.body.variables && t.body.variables.input;
+    if (t && (!inp || typeof inp !== 'object' || Object.keys(inp).some(k => !(k in input)))) return Promise.resolve({ ok: false, why: 'template changed' });
+    const p = chain.then(async () => {
+      const token = csrf();
+      if (!token) return { ok: false, why: 'signed out' };
+      const res = await postGql({ operation, variables: { input }, csrf_token: token });
+      if (res.ok) fails[operation] = 0;
+      else if (res.why !== 'rate limited' && (fails[operation] = (fails[operation] || 0) + 1) >= 3) dead[operation] = res.why || 'failed';
+      return res;
+    });
+    chain = p.catch(() => {});
+    return p;
+  }
+  const seen = lastSentAt => (/^\d{4}-\d\d-\d\dT[\d:.]{8,20}(Z|[+-]\d\d:?\d\d)$/.test(String(lastSentAt))
+    ? fixed('UpdateInboxActivitySeenState', { lastSentAt }) : Promise.resolve({ ok: false, why: 'bad time' }));
+  const nread = notificationId => (/^[\w-]{8,64}$/.test(String(notificationId))
+    ? fixed('MarkNotificationRead', { notificationId }) : Promise.resolve({ ok: false, why: 'bad id' }));
+
   // ---------- comments ----------
   const REPLY_KEYS = new Set(['parentId', 'commentDepth', 'recaptchaToken', 'content', 'mode', 'richTextMedia', 'createCommentCujAttemptId', 'csrf_token']);
   const replyShape = () => { const t = fast.api && fast.api.writes()['create-comment']; return t && t.body && typeof t.body === 'object' ? t : null; };
@@ -247,6 +272,8 @@
     cdelete: id => send('cdelete', id, 0),
     csave: (id, on) => send('csave', id, !!on),
     edit,
+    seen,
+    nread,
     commentHtml,
     reply,
     me: () => { try { return localStorage.getItem('rbe-me') || ''; } catch { return ''; } },

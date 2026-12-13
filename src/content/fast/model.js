@@ -12,7 +12,7 @@
   const RBE = globalThis.RBE;
   const fast = RBE.fast || (RBE.fast = {});
 
-  const ID = /^t3_[a-z0-9]{1,12}$/i;
+  const ID = /^t3_[a-z0-9]{1,16}$/i;
   const num = v => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
   const str = v => (typeof v === 'string' ? v : '');
 
