@@ -143,4 +143,13 @@
   // grid card is the only place the marker shows up.
   const AD_LABEL = /(^|[\s·•|])(promoted|sponsored|gesponsert|sponsorisé|patrocinado|sponsorizzato|promosso|anuncio)([\s·•|]|$)/i;
   PIN.isPromoted = el => AD_LABEL.test(el?.textContent || '');   // textContent: cheap enough to run over a whole grid
+  // the video quick controls (userscript/volctrl.js) read and change these settings
+  globalThis.__bbQuickVideo = {
+    get: () => PIN.settings,
+    set: async (key, value) => {
+      const cur = (await PIN.api.storage.sync.get('settings')).settings || {};
+      cur[key] = value;
+      await PIN.api.storage.sync.set({ settings: cur });
+    }
+  };
 })();

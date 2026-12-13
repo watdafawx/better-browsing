@@ -68,4 +68,13 @@
     cur[key] = value;
     await XBB.api.storage.sync.set({ settings: cur });
   };
+  // the video quick controls (userscript/volctrl.js) read and change these settings
+  globalThis.__bbQuickVideo = {
+    get: () => XBB.settings,
+    set: async (key, value) => {
+      const cur = (await XBB.api.storage.sync.get('settings')).settings || {};
+      cur[key] = value;
+      await XBB.api.storage.sync.set({ settings: cur });
+    }
+  };
 })();

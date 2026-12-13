@@ -235,7 +235,11 @@ const inDrawer = (id, sel = '') => `xbb-fast dialog.drawer article.tweet[data-id
 
   // a video: the expand button opens it in the lightbox, the feed's videos pause and stay paused behind it
   await scrollToTweet(page, '1007');
+  // the pointer comes from the card's own text, inside the same shadow root
+  await page.locator(feed('1007', '.text')).hover();
   await page.locator(feed('1007', '.vid')).hover();
+  const inCard = await page.locator('.bb-vol-host .pill.on').waitFor({ timeout: 2000 }).then(() => true, () => false);
+  check('quick controls: moving from a card onto its video shows them', inCard, inCard);
   await page.locator(feed('1007', 'button.expand')).click();
   await waitFor(page, 'XBB.fast.lightbox.isOpen()');
   await page.waitForTimeout(900);
@@ -244,6 +248,19 @@ const inDrawer = (id, sel = '') => `xbb-fast dialog.drawer article.tweet[data-id
     return { has: !!v, src: v && v.currentSrc || v?.src, controls: v?.controls, feedPlaying: [...sr.querySelectorAll('.vlist video')].filter(x => !x.paused).length };
   });
   check('lightbox: a video opens in a <video controls> at the best MP4; no feed video plays behind it', vid.has && vid.controls && /1280x720\/b\.mp4/.test(vid.src) && vid.feedPlaying === 0, vid);
+  // the quick controls on a hovered video (userscript/volctrl.js), also inside the modal lightbox
+  await page.evaluate(() => { document.querySelector('xbb-fast').shadowRoot.querySelector('dialog.lb video[data-xbb-lb-video]').style.width = '640px'; });   // the fixture clip is tiny
+  await page.locator('xbb-fast dialog.lb video[data-xbb-lb-video]').hover();
+  const was = await page.evaluate(() => XBB.settings.videoLoop);
+  await page.locator('.bb-vol-host .tg[data-key="videoLoop"]').click({ timeout: 3000 });
+  await page.waitForTimeout(300);
+  await page.locator('.bb-vol-host .mute').hover();
+  await page.locator('.bb-vol-host input[type=range]').fill('30');
+  await page.waitForTimeout(300);
+  const quick = await page.evaluate(() => { const sr = document.querySelector('xbb-fast').shadowRoot, v = sr.querySelector('dialog.lb video[data-xbb-lb-video]'); return { inDialog: !!sr.querySelector('dialog.lb .bb-vol-host'), loop: XBB.settings.videoLoop, vloop: v.loop, set: XBB.settings.videoVolume, vol: v.volume }; });
+  check('quick controls: on the lightbox video, Loop and the volume slider change the settings and the video', quick.inDialog && quick.loop === !was && quick.vloop === !was && quick.set === 30 && Math.abs(quick.vol - 0.3) < 0.01, { was, quick });
+  await page.locator('.bb-vol-host .tg[data-key="videoLoop"]').click();
+  await page.waitForTimeout(200);
   // like from the lightbox bar: the same store, so the feed's button follows
   await page.locator('xbb-fast dialog.lb .lb-bar [data-act="like"]').click();
   await page.waitForTimeout(300);

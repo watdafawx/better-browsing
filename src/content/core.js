@@ -283,4 +283,13 @@
     t.textContent = msg; t.classList.add('show');
     clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), 1600);
   };
+  // the video quick controls (userscript/volctrl.js) read and change these settings
+  globalThis.__bbQuickVideo = {
+    get: () => RBE.settings,
+    set: async (key, value) => {
+      const cur = (await RBE.api.storage.sync.get('settings')).settings || {};
+      cur[key] = value;
+      await RBE.api.storage.sync.set({ settings: cur });
+    }
+  };
 })();

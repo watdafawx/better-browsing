@@ -161,4 +161,13 @@
     if (j.errors?.length && !j.data) throw new Error(j.errors[0].message || 'GraphQL error');
     return j;
   };
+  // the video quick controls (userscript/volctrl.js) read and change these settings
+  globalThis.__bbQuickVideo = {
+    get: () => IGB.settings,
+    set: async (key, value) => {
+      const cur = (await IGB.api.storage.sync.get('settings')).settings || {};
+      cur[key] = value;
+      await IGB.api.storage.sync.set({ settings: cur });
+    }
+  };
 })();
