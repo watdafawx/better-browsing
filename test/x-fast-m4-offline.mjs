@@ -364,7 +364,7 @@ const scrollToTweet = (page, id) => page.evaluate(id => new Promise(res => {
     const sr = document.querySelector('xbb-fast').shadowRoot, q = s => sr.querySelector(s);
     return { name: q('.pf-name')?.textContent, handle: q('.pf-names .handle')?.textContent, bio: q('.pf-bio')?.textContent, meta: q('.pf-meta')?.textContent, counts: q('.pf-counts')?.textContent,
       banner: q('.pf-banner img')?.getAttribute('src'), av: q('img.pf-av')?.getAttribute('src'), follow: q('[data-pf="follow"]')?.textContent, back: !!q('.pf-bar [data-pf="back"]'),
-      tabs: [...sr.querySelectorAll('.feed.profile [data-fd-tab]')].map(b => b.dataset.fdTab + ':' + b.getAttribute('aria-selected')).join(), title: q('.pf-title')?.textContent };
+      tabs: [...sr.querySelectorAll('.topbar [data-fd-tab]')].map(b => b.dataset.fdTab + ':' + b.getAttribute('aria-selected')).join(), title: q('.pf-title')?.textContent };
   });
   const ubsn = hits(srv, 'UserByScreenName');
   check('profile: an author link opens /alice in Fast UI (X\'s page stays hidden), the account from X\'s own UserByScreenName (tapped, none of ours)', o.path === '/alice' && o.attr === 'profile' && o.react === 'none' && ubsn.length === 1 && v && v.uid === '100' && v.user === 'ok', { o, v, ubsn });
@@ -392,10 +392,10 @@ const scrollToTweet = (page, id) => page.evaluate(id => new Promise(res => {
     && /11 Followers/.test(await text(page, '.pf-counts')), { f3, f4, toast });
   // tabs replace the URL
   const len1 = (await hist(page)).len;
-  await page.locator(sr('.feed.profile [data-fd-tab="replies"]')).click();
+  await page.locator(sr('.topbar [data-fd-tab="replies"]')).click();
   await waitTweet(page, '2101');
   const pr = { o: await owner(page), len: (await hist(page)).len };
-  await page.locator(sr('.feed.profile [data-fd-tab="media"]')).click();
+  await page.locator(sr('.topbar [data-fd-tab="media"]')).click();
   await waitTweet(page, '2201');
   const pm = { o: await owner(page), len: (await hist(page)).len };
   check('profile: Replies and Media tabs load UserTweetsAndReplies / UserMedia and replace the URL (/alice/with_replies, /alice/media)', pr.o.path === '/alice/with_replies' && pm.o.path === '/alice/media' && pr.len === len1 && pm.len === len1
@@ -433,11 +433,22 @@ const scrollToTweet = (page, id) => page.evaluate(id => new Promise(res => {
   await settle(page);
   o = await owner(page); v = await vd(page);
   const st = firsts(srv, 'SearchTimeline');
-  const bar = await page.evaluate(() => { const sr = document.querySelector('xbb-fast').shadowRoot; return { q: sr.querySelector('.sr-bar input')?.value, back: !!sr.querySelector('.sr-bar [data-sr="back"]'), sideHidden: !!sr.querySelector('.side [data-xbb-search]')?.hidden, chips: sr.querySelectorAll('.sr-chips .sr-chip').length, tabs: [...sr.querySelectorAll('.feed.search-view [data-fd-tab]')].map(b => b.dataset.fdTab).join() }; });
+  const bar = await page.evaluate(() => { const sr = document.querySelector('xbb-fast').shadowRoot; return { q: sr.querySelector('.sr-bar input')?.value, back: !!sr.querySelector('.topbar [data-sr="back"]'), sideHidden: !!sr.querySelector('.side [data-xbb-search]')?.hidden, chips: sr.querySelectorAll('.sr-chips .sr-chip').length, tabs: [...sr.querySelectorAll('.topbar [data-fd-tab]')].map(b => b.dataset.fdTab).join() }; });
   check('search: the sidebar search goes to /search?q=cats in Fast UI: SearchTimeline { rawQuery, count, querySource, product: Top }', o.path === '/search' && /q=cats/.test(o.search) && st.length === 1 && st[0].vars.rawQuery === 'cats' && st[0].vars.product === 'Top'
     && st[0].vars.count === 20 && st[0].vars.querySource === 'typed_query' && v.rows === 10 && hits(srv, 'SearchTimeline').some(q => q.vars.cursor === 'S2') && bar.q === 'cats' && bar.back && bar.sideHidden && bar.chips >= 6 && bar.tabs === 'top,latest,people,media', { o, st, v, bar });
+  // the search box and filters live in the right column; without one (narrow window) they head the results
+  const where = () => page.evaluate(() => { const sr = document.querySelector('xbb-fast').shadowRoot, h = sr.querySelector('.sr-head'); return { side: !!h.closest('.side'), column: h.parentNode === sr.querySelector('.feed.search-view') && h === h.parentNode.firstElementChild, n: sr.querySelectorAll('.sr-head').length }; });
+  const wideAt = await where();
+  const size = page.viewportSize();
+  await page.setViewportSize({ width: 900, height: size.height });
+  await settle(page);
+  const narrowAt = await where();
+  await page.setViewportSize(size);
+  await settle(page);
+  const backAt = await where();
+  check('search: box and filters in the right column, above the results in a narrow window, and back', wideAt.side && narrowAt.column && !narrowAt.side && backAt.side && backAt.n === 1, { wideAt, narrowAt, backAt });
   // quick filter chips toggle operators and preserve the active tab
-  await page.locator(sr('.feed.search-view [data-fd-tab="latest"]')).click();
+  await page.locator(sr('.topbar [data-fd-tab="latest"]')).click();
   await waitTweet(page, '3101');
   await page.locator(sr('.sr-chips [data-sr-chip="f100"]')).click();
   await waitFor(page, `/min_faves%3A100/.test(location.search)`);
@@ -459,15 +470,15 @@ const scrollToTweet = (page, id) => page.evaluate(id => new Promise(res => {
   await page.evaluate(() => XBB.fast.go('/search?q=cats&src=typed_query'));
   await waitFor(page, `location.search === '?q=cats&src=typed_query'`);
   await waitTweet(page, '3001');
-  await page.locator(sr('.feed.search-view [data-fd-tab="people"]')).click();
+  await page.locator(sr('.topbar [data-fd-tab="people"]')).click();
   await waitFor(page, `${S}.querySelectorAll('.vlist article.ucard').length === 2`);
   const cards = await page.evaluate(() => [...document.querySelector('xbb-fast').shadowRoot.querySelectorAll('.vlist article.ucard')].map(c => ({ href: c.dataset.href, text: c.textContent })));
   check('search: People shows account cards (SearchTimeline product People), the URL says f=user', cards.length === 2 && cards[0].href === '/carol' && /Carol likes cats too/.test(cards[0].text) && /@dave/.test(cards[1].text)
     && hits(srv, 'SearchTimeline').some(q => q.vars.product === 'People') && /f=user/.test((await owner(page)).search), { cards, o: await owner(page) });
-  await page.locator(sr('.feed.search-view [data-fd-tab="latest"]')).click();
+  await page.locator(sr('.topbar [data-fd-tab="latest"]')).click();
   await waitTweet(page, '3101');
   check('search: Latest is product Latest (f=live)', hits(srv, 'SearchTimeline').some(q => q.vars.product === 'Latest') && /f=live/.test((await owner(page)).search), await owner(page));
-  await page.locator(sr('.feed.search-view [data-fd-tab="top"]')).click();
+  await page.locator(sr('.topbar [data-fd-tab="top"]')).click();
   await waitTweet(page, '3001');
   const nTop = firsts(srv, 'SearchTimeline').filter(q => q.vars.product === 'Top').length;
   await page.locator(sr('.vlist article.tweet[data-id="3001"] .text')).first().click();
@@ -477,7 +488,7 @@ const scrollToTweet = (page, id) => page.evaluate(id => new Promise(res => {
   await waitFor(page, '!XBB.fast.drawer.isOpen()');
   await settle(page);
   check('search: back on Top uses the kept results (no new request); a result opens in the drawer, Esc returns to the search', nTop === 1 && srDr.overlay === 'drawer' && srDr.path === '/bob/status/3001' && (await owner(page)).path === '/search' && (await owner(page)).attr === 'search', { nTop, srDr, o: await owner(page) });
-  await page.locator(sr('.feed.search-view [data-fd-tab="people"]')).click();
+  await page.locator(sr('.topbar [data-fd-tab="people"]')).click();
   await waitFor(page, `${S}.querySelectorAll('.vlist article.ucard').length === 2`);
   await page.locator(sr('.vlist article.ucard[data-href="/carol"] .bio, .vlist article.ucard[data-href="/carol"]')).first().click();
   await waitFor(page, `document.documentElement.getAttribute('data-xbb-fast') === 'profile' && location.pathname === '/carol'`);
@@ -493,7 +504,7 @@ const scrollToTweet = (page, id) => page.evaluate(id => new Promise(res => {
   await settle(page);
   v = await vd(page);
   const bk1 = firsts(srv, 'Bookmarks');
-  const bkHead = await text(page, '.feed.bookmarks-view .pf-title');
+  const bkHead = await text(page, '.topbar .pf-title');
   const cur = await page.evaluate(() => document.querySelector('xbb-fast').shadowRoot.querySelector('.rail a[data-route="bookmarks"]').getAttribute('aria-current'));
   check('bookmarks: the rail link routes to /i/bookmarks in Fast UI: header "Bookmarks", the Bookmarks op { count: 20 }, the rail marks it', (await owner(page)).path === '/i/bookmarks' && bk1.length === 1 && bk1[0].vars.count === 20 && v.rows >= 20 && /Bookmarks/.test(bkHead || '') && cur === 'page', { v, bk1, bkHead, cur });
   for (let i = 0; i < 6 && (await vd(page)).rows < 25; i++) { await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight)); await settle(page, 300); }

@@ -56,8 +56,7 @@
     const rows = vl.rows();
     if (!rows.length) return;
     const listEl = sh.main.querySelector('.vlist');
-    const head = sh.main.querySelector('.col-head');
-    const headB = head ? head.getBoundingClientRect().bottom : 100;
+    const headB = sh.barBottom();
     let i = feedKey ? rows.findIndex(r => r.key === feedKey) : -1;
     if (i < 0) {
       // from wherever the view is now: the first row whose top is below the header
@@ -70,7 +69,7 @@
     const y = vl.offsetOf(feedKey);
     if (listEl && y != null) {
       const absTop = listEl.getBoundingClientRect().top + scrollY + y;
-      const target = Math.max(0, absTop - (headB > 0 ? headB : 100) - 4);
+      const target = Math.max(0, absTop - headB - 4);
       const reduce = matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
       try { scrollTo({ top: target, behavior: reduce ? 'auto' : 'smooth' }); } catch { scrollTo(0, target); }
     }

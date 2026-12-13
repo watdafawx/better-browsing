@@ -20,7 +20,7 @@
   --grey: #829aab;
   --note-bg: #000;
   --shadow: 0 0 15px rgb(255 255 255 / 0.2), 0 0 3px 1px rgb(255 255 255 / 0.15);
-  --topbar: 48px;
+  --topbar: 53px;
   --radius: 16px;
   --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   display: block;
@@ -78,15 +78,26 @@ svg.i.fill { fill: currentColor; stroke: none; }
 [hidden] { display: none !important; }
 
 /* ---------- top bar ---------- */
+/* the same columns as .layout below, so the view's tabs sit over the centre column */
 .topbar {
-  position: sticky; top: 0; z-index: 30; height: var(--topbar);
-  display: flex; align-items: center; gap: 12px; padding: 0 16px;
+  position: sticky; top: 0; z-index: 30; height: var(--topbar); box-sizing: content-box;
+  display: grid; grid-template-columns: minmax(0, 1fr) 275px minmax(0, 600px) 350px minmax(0, 1fr); grid-template-rows: 100%; align-items: center;
   background: var(--bg); border-bottom: 1px solid var(--line);
 }
+.topbar .brand { grid-column: 1 / 3; padding-left: 16px; }
+.bar-slot { grid-column: 3; align-self: stretch; display: flex; min-width: 0; border-inline: 1px solid var(--line); box-sizing: border-box; }
+.bar-end { grid-column: 4 / -1; display: flex; align-items: center; justify-content: flex-end; gap: 12px; padding: 0 16px; min-width: 0; }
+.bar-end .stat { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.bar-view { display: flex; align-items: stretch; width: 100%; min-width: 0; }
+.bar-view > .tabs { flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.bar-view > .tabs button { height: 100%; min-width: max-content; padding: 0 10px; }
+.bar-view > .icon-btn { align-self: center; margin: 0 4px; }
+.bar-view .pf-bar { flex: 0 1 auto; min-width: 0; height: auto; gap: 10px; padding: 0 8px; }
+.bar-view .pf-bar:has(+ .tabs) { max-width: 40%; }
+.bar-view .pf-title b { font-size: 17px; line-height: 20px; }
 .topbar .brand { display: flex; align-items: center; gap: 8px; font-weight: 700; white-space: nowrap; color: var(--text); }
 .topbar .brand svg { color: var(--accent); width: 20px; height: 20px; }
 .topbar .brand small { font-weight: 500; color: var(--muted); }
-.topbar .spacer { flex: 1; }
 .topbar .stat { color: var(--muted); font-size: 13px; white-space: nowrap; }
 .seg { display: inline-flex; padding: 3px; gap: 2px; border: 1px solid var(--line); border-radius: 999px; background: var(--bg-2); }
 .seg button { padding: 5px 12px; border-radius: 999px; font-size: 13px; font-weight: 600; color: var(--muted); display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
@@ -111,7 +122,10 @@ svg.i.fill { fill: currentColor; stroke: none; }
 .rail .post-btn:hover { opacity: .9; text-decoration: none; }
 
 main { min-width: 0; border-inline: 1px solid var(--line); min-height: calc(100vh - var(--topbar)); }
-.col-head { position: sticky; top: var(--topbar); z-index: 20; background: var(--bg); border-bottom: 1px solid var(--line); }
+/* "Show N posts": a chip under the top bar, over the posts */
+.col-float { position: sticky; top: var(--topbar); z-index: 20; height: 0; display: flex; justify-content: center; align-items: flex-start; }
+.col-float .new-pill { width: auto; margin-top: 10px; padding: 7px 18px; border: 0; border-radius: 999px; background: var(--accent); color: #fff; font-weight: 700; box-shadow: var(--shadow); }
+.col-float .new-pill:hover { background: var(--accent); filter: brightness(1.08); }
 .tabs { display: flex; }
 .tabs button { flex: 1; height: 53px; position: relative; color: var(--muted); font-weight: 500; }
 .tabs button:hover { background: var(--bg-2); }
@@ -400,7 +414,6 @@ dialog.drawer.center .dr-panel { width: min(640px, calc(100vw - 24px)); height: 
 .pf-title b { font-size: 20px; line-height: 24px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pf-title small { color: var(--muted); font-size: 13px; line-height: 16px; }
 .pf-title small:empty { display: none; }
-.feed > .tabs { border-bottom: 1px solid var(--line); }
 .fd-banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin: 12px 16px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg-2); color: var(--text); }
 .fd-banner[data-kind="gone"] { background: none; }
 .fd-acts { display: inline-flex; flex-wrap: wrap; gap: 8px; }
@@ -438,6 +451,8 @@ dialog.drawer.center .dr-panel { width: min(640px, calc(100vw - 24px)); height: 
 .ucard .avl { display: block; width: 40px; height: 40px; }
 .ucard .bio { margin-top: 4px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .sr-head { display: flex; flex-direction: column; }
+.side-slot .sr-bar { padding: 6px 0 10px; }
+.side-slot .sr-chips { padding-inline: 0; flex-wrap: wrap; overflow: visible; }
 .sr-bar { display: flex; align-items: center; gap: 12px; padding: 6px 12px; }
 .sr-bar .search { flex: 1; display: flex; align-items: center; gap: 10px; height: 42px; padding: 0 12px 0 16px; border-radius: 999px; background: var(--bg-2); border: 1px solid transparent; color: var(--muted); }
 .sr-bar .search:focus-within { border-color: var(--accent); background: var(--bg); }
@@ -533,6 +548,8 @@ dialog.drawer.center .dr-panel { width: min(640px, calc(100vw - 24px)); height: 
 /* ---------- responsive ---------- */
 @media (max-width: 1279px) {
   .layout { grid-template-columns: 88px minmax(0, 600px) 350px; }
+  .topbar { grid-template-columns: minmax(0, 1fr) 88px minmax(0, 600px) 350px minmax(0, 1fr); }
+  .topbar .brand > span, .topbar .brand small, .topbar .stat { display: none; }
   .rail { align-items: center; padding-inline: 4px; }
   .rail .nav .label, .rail .nav .ext { display: none; }
   .rail .post-btn { width: 52px; }
@@ -542,11 +559,13 @@ dialog.drawer.center .dr-panel { width: min(640px, calc(100vw - 24px)); height: 
 @media (max-width: 999px) {
   .layout { grid-template-columns: 88px minmax(0, 600px); }
   .side { display: none; }
-  .topbar .stat { display: none; }
+  .topbar { display: flex; gap: 8px; padding: 0 8px; }
+  .topbar .brand { padding: 0 4px; }
+  .bar-slot { flex: 1; }
+  .bar-end { padding: 0; gap: 8px; }
+  .native-btn .long { display: none; }
 }
 @media (max-width: 760px) {
-  .topbar { gap: 8px; padding: 0 10px; }
-  .topbar .brand small { display: none; }
   .seg button { padding: 5px 9px; }
   .seg .long { display: none; }
 }
@@ -556,10 +575,11 @@ dialog.drawer.center .dr-panel { width: min(640px, calc(100vw - 24px)); height: 
   .rail { position: fixed; top: auto; bottom: 0; left: 0; right: 0; height: 53px; z-index: 30; flex-direction: row; justify-content: space-around; padding: 0; background: var(--bg); border-top: 1px solid var(--line); }
   .rail .nav.wide { display: none; }
   .rail .post-btn { position: fixed; right: 16px; bottom: 70px; margin: 0; width: 56px; height: 56px; background: var(--accent); color: #fff; box-shadow: var(--shadow); }
-  .topbar .brand span { display: none; }
+  .topbar .brand { display: none; }
+  .bar-slot { border-inline: 0; }
+  .bar-view .pf-bar:has(+ .tabs) .pf-title { display: none; }
   .actions { margin-inline: -6px; }
   .act.views { display: none; }
-  .native-btn .long { display: none; }
   .pf-av { width: 84px; height: 84px; margin-top: -42px; font-size: 30px; }
   .pf-bar { gap: 12px; }
 }
@@ -569,7 +589,6 @@ dialog.drawer.center .dr-panel { width: min(640px, calc(100vw - 24px)); height: 
 :host([data-bb-transparent="1"]) { background: transparent; }
 :host([data-bb-transparent="1"]) .topbar { background: color-mix(in srgb, var(--bg) 74%, transparent); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
 :host([data-bb-transparent="1"]) main { background: color-mix(in srgb, var(--bg) 72%, transparent); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
-:host([data-bb-transparent="1"]) .col-head { background: color-mix(in srgb, var(--bg) 86%, transparent); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
 :host([data-bb-transparent="1"]) .side .card,
 :host([data-bb-transparent="1"]) .side .search label { background: color-mix(in srgb, var(--bg-2) 72%, transparent); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
 :host([data-bb-transparent="1"]) .tweet:hover { background: color-mix(in srgb, var(--bg-2) 55%, transparent); }

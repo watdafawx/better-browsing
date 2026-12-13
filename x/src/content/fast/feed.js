@@ -6,9 +6,9 @@
      - Next pages: the tab's bottom cursor, within three screens of the end, one at a time.
      - An op we cannot use (not learned yet, X changed it, no main world) is the view's own banner with "Open on X":
        it never fails the route and never touches Home's breaker (flag.js only watches Home's ops).
-   XBB.fast.feed(shell, cfg) -> { el, head, list(), click(e), refresh(id), select(k), tab(), kick(), top(), pause(on),
+   XBB.fast.feed(shell, cfg) -> { el, bar, aside, list(), click(e), refresh(id), select(k), tab(), kick(), top(), pause(on),
      destroy(), debug() }
-   cfg: { cls, label, head: Node (sticky), hero: Node (scrolls away, tabs below it), tabs: { key: T }, tab, onSelect(key),
+   cfg: { cls, label, head: Node (top bar, before the tabs), aside: Node (shell.js), hero: Node (scrolls away), tabs: { key: T }, tab, onSelect(key),
           empty(key), click(e, target) }
    T:   { label, ops: [op, fallbackOp...], vars() (null while not ready), match(tapVars), list() (store list name),
           native() (X's URL for this tab), learn (what to call it in the banner), users: rows are accounts } */
@@ -31,12 +31,11 @@
     const tabBtns = {};
     const tabRow = Object.keys(tabs).length > 1 ? h('div', { class: 'tabs', role: 'tablist' }, Object.keys(tabs).map(k =>
       tabBtns[k] = h('button', { type: 'button', role: 'tab', 'data-fd-tab': k, 'aria-selected': String(k === tab) }, tabs[k].label))) : null;
-    // the sticky header holds the tabs too, unless a hero (the profile's banner and bio) sits between them
-    const headEl = h('div', { class: 'col-head' }, cfg.head || null, cfg.hero ? null : tabRow);
+    const bar = h('div', { class: 'bar-view' }, cfg.head || null, tabRow);
     const bannerEl = h('div', { class: 'fd-banner', role: 'status', hidden: true });
     const listEl = h('div', { class: 'vlist', role: 'feed', 'aria-busy': 'false' });
     const stateEl = h('div', { class: 'state' });
-    const el = h('div', { class: 'feed ' + (cfg.cls || '') }, headEl, cfg.hero || null, cfg.hero ? tabRow : null, bannerEl, listEl, stateEl);
+    const el = h('div', { class: 'feed ' + (cfg.cls || '') }, cfg.hero || null, bannerEl, listEl, stateEl);
 
     const vl = fast.vlist({
       el: listEl,
@@ -222,10 +221,10 @@
     }
     // The tab's variables changed meaning (the profile's user arrived, a new query): start that tab again
     function kick() { vl.setRows(L(tab).rows, L(tab).heights); ensure(); sync(); }
-    // jump so the list starts right under the sticky header (the profile's own header scrolls away)
+    // jump so the list starts right under the top bar (the profile's own header scrolls away)
     function top() {
       const r = listEl.getBoundingClientRect();
-      const y = scrollY + r.top - (headEl.getBoundingClientRect().height || 0) - 60;
+      const y = scrollY + r.top - shell.barBottom();
       scrollTo(0, Math.max(0, Math.min(scrollY, y)));
       vl.layoutNow();
     }
@@ -254,7 +253,7 @@
     }
 
     return {
-      el, head: headEl, click, refresh, select, kick, top, ensure,
+      el, bar, aside: cfg.aside || null, click, refresh, select, kick, top, ensure,
       tab: () => tab,
       list: () => vl,
       rows: k => L(k || tab).rows,

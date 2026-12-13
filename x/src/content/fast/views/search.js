@@ -338,9 +338,8 @@
 
     const input = h('input', { type: 'search', name: 'q', value: q, placeholder: 'Search', autocomplete: 'off', 'aria-label': 'Search' });
     const searchLabel = h('label', { class: 'search' }, render.icon('explore'), input);
-    const form = h('form', { class: 'sr-bar', role: 'search', 'data-sr-form': '' },
-      h('button', { class: 'icon-btn', type: 'button', 'data-sr': 'back', title: 'Back', 'aria-label': 'Back' }, render.icon('back')),
-      searchLabel);
+    const backBtn = h('button', { class: 'icon-btn', type: 'button', 'data-sr': 'back', title: 'Back', 'aria-label': 'Back' }, render.icon('back'));
+    const form = h('form', { class: 'sr-bar', role: 'search', 'data-sr-form': '' }, searchLabel);
 
     const chipsEl = q ? h('div', { class: 'sr-chips', role: 'group', 'aria-label': 'Search filters' },
       CHIPS.map(c => h('button', { class: 'sr-chip', type: 'button', 'data-sr-chip': c.id, 'aria-pressed': String(hasOp(q, c.op)) }, c.label))) : null;
@@ -356,7 +355,7 @@
       native: () => urlFor(q, k)
     };
     const feed = fast.feed(shell, {
-      cls: 'search-view', label: 'search', head, tabs: TABS, tab: TAB_OF[first.f] || 'top',
+      cls: 'search-view', label: 'search', head: backBtn, aside: head, tabs: TABS, tab: TAB_OF[first.f] || 'top',
       onSelect: k => fast.go(urlFor(q, k), { replace: true }),
       empty: k => q ? `No results for "${q}"${k === 'people' ? ' among accounts' : ''}.` : 'Type something to search for.',
       click(e, t) {
@@ -401,7 +400,7 @@
         feed.select(TAB_OF[p.f] || 'top', true);
         return true;
       },
-      destroy() { if (fast.searchTags === hits) fast.searchTags = null; box.destroy(); feed.destroy(); },
+      destroy() { if (fast.searchTags === hits) fast.searchTags = null; box.destroy(); head.remove(); feed.destroy(); },
       debug: () => Object.assign(feed.debug(), { view: 'search', q })
     });
   };

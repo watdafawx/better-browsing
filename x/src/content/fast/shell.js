@@ -1,6 +1,8 @@
 /* X Fast UI: the shell. One <xbb-fast> element after #react-root with an open shadow root (X's CSS and ours never
-   meet), a top bar (brand, stats, theme, "Native X"), the left rail, the centre column the view fills and the right
-   sidebar. Layout and look: x/fast-ui-mock.html.
+   meet), a top bar (brand, the view's tabs or title over the centre column, stats, theme, "Native X"), the left rail,
+   the centre column the view fills and the right sidebar. Layout and look: x/fast-ui-mock.html.
+     A view's `bar` goes into the top bar, so it is the only thing that stays over the posts; a view's `aside` (the
+   search box and its filters) goes to the top of the right column, or above the results where there is none.
      XBB.fast.shell.mount()  -> { host, root, main, setStat(text), setView(view, state), setBadge(kind, n), applyTheme(),
                                  destroy() }   (idempotent)
    Themes: the shared registry in userscript/themes.js (bbThemes): Lights Out ("black"), Dim, Light, the Hopper palettes
@@ -56,9 +58,10 @@
     const seg = picker.el;
     const nativeBtn = h('button', { class: 'native-btn', type: 'button', 'data-xbb-to-native': '', title: "Show X's own page (Alt+Shift+X)" },
       I('ext'), h('span', { class: 'long' }, 'Native X'));
+    const slot = h('div', { class: 'bar-slot' });
     const topbar = h('header', { class: 'topbar' },
       h('div', { class: 'brand' }, I('bolt', 'i fill'), h('span', null, 'Better Browsing'), h('small', null, 'Fast UI')),
-      h('span', { class: 'spacer' }), stat, seg, nativeBtn);
+      slot, h('div', { class: 'bar-end' }, stat, seg, nativeBtn));
 
     const badges = {};
     const nav = (href, ic, label, extra = {}) => h('a', Object.assign({ class: 'nav' + (extra.wide ? ' wide' : ''), href, 'data-route': extra.route || null }, extra.attrs || {}),
@@ -77,8 +80,9 @@
     const main = h('main', { 'aria-label': 'Timeline' });
     const search = h('input', { type: 'search', name: 'q', placeholder: 'Search on X', autocomplete: 'off', 'aria-label': 'Search on X' });
     const sideSearch = h('form', { class: 'search', role: 'search', 'data-xbb-search': '' }, h('label', null, I('explore'), search));
+    const sideSlot = h('div', { class: 'side-slot' });
     const side = h('aside', { class: 'side' },
-      sideSearch,
+      sideSearch, sideSlot,
       h('section', { class: 'card' },
         h('h2', null, 'Fast UI'),
         h('p', null, 'Home, profiles, search, bookmarks, notifications and messages, without the wait. Everything else opens X\'s own page.'),
@@ -100,6 +104,16 @@
 
     // ---------- delegated events ----------
     let view = null;
+    const narrow = matchMedia('(max-width: 999px)');      // no right column there (fast.css)
+    function place() {
+      const bar = view && view.bar, box = view && view.aside;
+      if (slot.firstChild !== bar) slot.replaceChildren(...(bar ? [bar] : []));
+      if (!box || narrow.matches) sideSlot.replaceChildren();
+      if (!box) return;
+      if (narrow.matches) { if (box.parentNode !== view.el) view.el.prepend(box); }
+      else if (box.parentNode !== sideSlot) sideSlot.replaceChildren(box);
+    }
+    narrow.addEventListener('change', place);
     const firstEl = e => { const p = e.composedPath ? e.composedPath() : [e.target]; return p[0] && p[0].nodeType === 1 ? p[0] : e.target; };
     // A hashtag whose search is already open in another tab switches to that tab instead of opening it again
     // (extension only: the worker can see the tabs). A plain click with no such tab searches here as before; a
@@ -342,10 +356,13 @@
 
     shell = {
       host, root, main, styleMode: how,
+      // where the posts stop being visible: the bottom of the top bar
+      barBottom: () => topbar.getBoundingClientRect().bottom || 53,
       setStat(text) { if (stat.textContent !== text) stat.textContent = text; },
       setView(v, s) {
         view = v;
         if (v && v.el && v.el.parentNode !== main) main.replaceChildren(v.el);
+        place();
         // the rail marks where we are (Profile: only on the logged-in user's own profile)
         let here = s ? s.route : '';
         if (here === 'profile') {
@@ -358,7 +375,7 @@
         }
         const label = (s && { home: 'Home timeline', bookmarks: 'Bookmarks', search: 'Search results', profile: 'Profile' }[s.route]) || 'Timeline';
         if (main.getAttribute('aria-label') !== label) main.setAttribute('aria-label', label);
-        sideSearch.hidden = !!(s && s.route === 'search');
+        sideSearch.hidden = !!(v && v.aside);
         if (sideSearch.hidden && offSearchBox && offSearchBox.close) offSearchBox.close();
       },
       // unread counts on the rail (n > 0 shows it; 0 or null hides it)
@@ -377,6 +394,7 @@
         hcClose();
         if (offSearchBox && offSearchBox.destroy) offSearchBox.destroy();
         removeEventListener('scroll', onScrollHide);
+        narrow.removeEventListener('change', place);
         if (typeof offSettings === 'function') offSettings();
         host.remove();
         shell = null;

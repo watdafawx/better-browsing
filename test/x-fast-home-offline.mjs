@@ -203,7 +203,7 @@ const scrollToTweet = (page, id, block = 'center') => page.evaluate(([id, block]
 {
   const { ctx, page, srv } = await open({ seed: { fastUi: true, fastSeenTab: true } });
   await waitTweet(page, '1001');
-  const tabsText = () => page.evaluate(() => [...document.querySelector('xbb-fast').shadowRoot.querySelectorAll('.col-head [role=tab]')].map(b => b.textContent));
+  const tabsText = () => page.evaluate(() => [...document.querySelector('xbb-fast').shadowRoot.querySelectorAll('.topbar [role=tab]')].map(b => b.textContent));
   const rowIds = () => page.evaluate(() => XBB.fast.view().list().rows().map(r => r.id));
   await page.waitForTimeout(3600);                        // 1 s on screen, then saved
   const read = await page.evaluate(() => JSON.parse(localStorage.getItem('xbb-fast-seen') || '[]'));
@@ -241,8 +241,8 @@ const scrollToTweet = (page, id, block = 'center') => page.evaluate(([id, block]
   await page.waitForTimeout(600);
   const ids0 = await rowIds();
   const first = ids0[0];
-  const geo = () => page.evaluate(() => { const l = XBB.fast.view().list(), s = document.querySelector('xbb-fast').shadowRoot; const head = s.querySelector('.col-head').getBoundingClientRect().bottom; const a = [...s.querySelectorAll('.vlist > .row article')].map(x => ({ id: x.dataset.id, top: x.getBoundingClientRect().top, bottom: x.getBoundingClientRect().bottom })).sort((p, q) => p.top - q.top).find(x => x.bottom > head + 40); return { id: a && a.id, top: a && Math.round(a.top), y: scrollY, rows: l.rows().length }; });
-  const past = () => page.evaluate(id => { const s = document.querySelector('xbb-fast').shadowRoot; const r = s.querySelector(`article.tweet[data-id="${id}"]`).getBoundingClientRect(); scrollBy(0, r.bottom - s.querySelector('.col-head').getBoundingClientRect().bottom + 30); }, first);
+  const geo = () => page.evaluate(() => { const l = XBB.fast.view().list(), s = document.querySelector('xbb-fast').shadowRoot; const head = s.querySelector('.topbar').getBoundingClientRect().bottom; const a = [...s.querySelectorAll('.vlist > .row article')].map(x => ({ id: x.dataset.id, top: x.getBoundingClientRect().top, bottom: x.getBoundingClientRect().bottom })).sort((p, q) => p.top - q.top).find(x => x.bottom > head + 40); return { id: a && a.id, top: a && Math.round(a.top), y: scrollY, rows: l.rows().length }; });
+  const past = () => page.evaluate(id => { const s = document.querySelector('xbb-fast').shadowRoot; const r = s.querySelector(`article.tweet[data-id="${id}"]`).getBoundingClientRect(); scrollBy(0, r.bottom - s.querySelector('.topbar').getBoundingClientRect().bottom + 30); }, first);
   await past();
   await page.waitForTimeout(200);
   await page.evaluate(() => scrollTo(0, 0));
@@ -255,6 +255,8 @@ const scrollToTweet = (page, id, block = 'center') => page.evaluate(([id, block]
   await page.waitForTimeout(900);
   const g1 = await geo();
   const ids1 = await rowIds();
+  const one = await page.evaluate(() => { const s = document.querySelector('xbb-fast').shadowRoot, r = e => e.getBoundingClientRect(); const bar = s.querySelector('.topbar'), tabs = s.querySelector('.topbar .tabs'), m = s.querySelector('main'); return { inBar: !!tabs, heads: s.querySelectorAll('.col-head').length, over: tabs && Math.abs(r(tabs).left - r(m).left) <= 2 && Math.abs(r(tabs).right - r(m).right) <= 2, h: Math.round(r(bar).height) }; });
+  check('header: one bar, the tabs in it and over the centre column', one.inBar && one.heads === 0 && one.over && one.h <= 55, one);
   check('seen: left behind, it flies into the Seen tab and leaves For you without moving what is on screen', flew && !ids1.includes(first) && g1.id === g0.id && Math.abs(g1.top - g0.top) <= 2 && g1.y < g0.y &&
     await page.evaluate(id => XBB.fast.seen.has(id) && !document.querySelector('xbb-fast').shadowRoot.querySelector('.seen-fly'), first), { flew, g0, g1 });
   await ctx.close();
@@ -421,6 +423,7 @@ const scrollToTweet = (page, id, block = 'center') => page.evaluate(([id, block]
   await page.evaluate(() => xHome('HomeTimeline', window.__xVars));
   await page.waitForTimeout(500);
   const pill = await page.evaluate(() => { const p = document.querySelector('xbb-fast').shadowRoot.querySelector('[data-pill]'); return { hidden: p.hidden, text: p.textContent, y: scrollY }; });
+  check('new posts: the chip floats over the list and takes no height', await page.evaluate(() => { const s = document.querySelector('xbb-fast').shadowRoot, f = s.querySelector('.col-float'), p = s.querySelector('[data-pill]'); return f.getBoundingClientRect().height === 0 && p.getBoundingClientRect().height > 20; }));
   await page.locator('xbb-fast [data-pill]').click();
   const gotNew = await waitTweet(page, '8001', 3000);
   const yTop = await page.evaluate(() => scrollY);

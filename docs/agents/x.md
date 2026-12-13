@@ -24,7 +24,7 @@ Same shape, global `XBB`. `x/README.md` describes the features and how they work
 
 ### X Fast UI, Milestone 2 (shell + Home)
 
-`x/src/content/fast/`: flag.js (who owns the page), store.js, vlist.js, render.js, shell.js + fast.css (`build.js` inlines the manifest's `shadow_css` as `XBB.FAST_CSS`), views/home.js, router.js.
+`x/src/content/fast/`: flag.js (who owns the page), store.js, vlist.js, render.js, shell.js + fast.css (`build.js` inlines the manifest's `shadow_css` as `XBB.FAST_CSS`), views/home.js, router.js. The top bar is the only thing that stays over the posts (don't add a sticky column header): its grid repeats `.layout`'s columns, a view's `bar` (tabs, or Back + title) sits over the centre column, a view's `aside` (search box + chips) heads the right column, or the results at ≤999 px; "Show N posts" floats (`.col-float`, no height). `shell.barBottom()` is where posts stop being visible. A fixed element goes in `shell.root`, not `<main>` (the see-through themes' backdrop-filter would trap it).
 
 - `<html data-xbb-fast="home">` while Fast UI owns the route: content.css hides `#react-root` (X keeps running underneath, unpainted) and shows `<xbb-fast>` (open shadow root). `"native"` = the user escaped (Native X button, Alt+Shift+X, `?xbb=native`); absent = not ours. Links to other routes go to X's router by `pushState` + a `popstate` event (`XBB.fast.navigateX`), never a reload.
 - The Home view renders from the passive tap (X's own HomeTimeline response): booting costs 0 requests. Only Following, pagination and the 5 s fallback call `XBB.gql.call`.

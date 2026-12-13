@@ -13,7 +13,7 @@
      - Next page: within three screens of the end, the tab's own variables with the bottom cursor, one at a time.
      - Schema guard: a 200 that holds no timeline at all fails the route hard (X gets Home back); a failed page
        load is a soft failure (three in five minutes do the same).
-   XBB.fast.views.home(shell) -> { el, click(e), refresh(id), top(), showPending(), pending(), pause(on), list(), destroy(), debug() } */
+   XBB.fast.views.home(shell) -> { el, bar (top bar), click(e), refresh(id), top(), showPending(), pending(), pause(on), list(), destroy(), debug() } */
 (() => {
   const { h } = XBB;
   const fast = XBB.fast, store = fast.store, render = fast.render, seen = fast.seen;
@@ -53,10 +53,11 @@
     tabButton('seen', 'Seen');          // in the bar only while the setting is on
     const clearSeen = h('button', { class: 'new-pill', type: 'button', hidden: true, 'data-seen-clear': '' }, 'Clear seen posts');
     const pill = h('button', { class: 'new-pill', type: 'button', hidden: true, 'data-pill': '' });
-    const headEl = h('div', { class: 'col-head' }, tabs, pill, clearSeen);
+    const bar = h('div', { class: 'bar-view' }, tabs);
+    const float = h('div', { class: 'col-float' }, pill);     // over the posts, takes no height
     const listEl = h('div', { class: 'vlist', role: 'feed', 'aria-busy': 'false' });
     const stateEl = h('div', { class: 'state' });
-    const el = h('div', { class: 'home' }, headEl, listEl, stateEl);
+    const el = h('div', { class: 'home' }, float, clearSeen, listEl, stateEl);
     shell.main.replaceChildren(el);
 
     const vl = fast.vlist({
@@ -79,8 +80,8 @@
     addEventListener('scroll', onScrolled, { passive: true });
     function watchPass(node) {
       if (tab !== 'foryou' || typeof IntersectionObserver !== 'function') return;
-      // "off the top" is under the sticky header
-      passIo = passIo || new IntersectionObserver(onPass, { rootMargin: `-${Math.max(0, Math.round(headEl.getBoundingClientRect().bottom))}px 0px 0px 0px` });
+      // "off the top" is under the top bar
+      passIo = passIo || new IntersectionObserver(onPass, { rootMargin: `-${Math.round(shell.barBottom())}px 0px 0px 0px` });
       shown.delete(node);
       passIo.observe(node);
     }
@@ -124,7 +125,7 @@
     // a small copy of the post goes from the top of the column into the Seen tab
     function fly(t) {
       if (!t || !t.author || ghosts >= GHOSTS || (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches)) return;
-      const tabEl = tabBtns.seen, from = listEl.getBoundingClientRect(), to = tabEl.getBoundingClientRect(), top = headEl.getBoundingClientRect().bottom;
+      const tabEl = tabBtns.seen, from = listEl.getBoundingClientRect(), to = tabEl.getBoundingClientRect(), top = shell.barBottom();
       const g = h('div', { class: 'seen-fly', 'aria-hidden': 'true' }, render.avatar(t.author, 'sm'),
         h('b', null, t.author.name || t.author.screenName), h('span', null, String(t.text || '').slice(0, 90)));
       g.style.left = from.left + 'px';
@@ -141,7 +142,7 @@
       };
       g.addEventListener('animationend', end);
       setTimeout(end, 900);             // no animation (hidden tab): still cleaned up
-      el.append(g);
+      shell.root.append(g);             // not in <main>: its backdrop-filter (see-through themes) would trap a fixed box
     }
 
     // ---------- rows from a timeline response ----------
@@ -372,7 +373,7 @@
     sync();
 
     return {
-      el, click, refresh, top, showPending,
+      el, bar, click, refresh, top, showPending,
       pending: () => lists[tab].pending.length,
       pause(on) {
         paused = !!on;
