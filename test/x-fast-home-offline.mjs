@@ -235,6 +235,28 @@ const scrollToTweet = (page, id, block = 'center') => page.evaluate(([id, block]
   await frames(page);
   const cleared = await page.evaluate(() => ({ ls: localStorage.getItem('xbb-fast-seen'), rows: XBB.fast.view().list().rows().length, text: document.querySelector('xbb-fast').shadowRoot.querySelector('.home .state').textContent }));
   check('seen: Clear empties the list and what is remembered', !cleared.ls && cleared.rows === 0 && /show up here/.test(cleared.text), cleared);
+
+  // scrolled past: after half a second the row flies to Seen and the view does not move; back in time, it stays
+  await page.locator('xbb-fast .tabs [data-tab="foryou"]').click();
+  await page.waitForTimeout(600);
+  const ids0 = await rowIds();
+  const first = ids0[0];
+  const geo = () => page.evaluate(() => { const l = XBB.fast.view().list(), s = document.querySelector('xbb-fast').shadowRoot; const head = s.querySelector('.col-head').getBoundingClientRect().bottom; const a = [...s.querySelectorAll('.vlist > .row article')].map(x => ({ id: x.dataset.id, top: x.getBoundingClientRect().top, bottom: x.getBoundingClientRect().bottom })).sort((p, q) => p.top - q.top).find(x => x.bottom > head + 40); return { id: a && a.id, top: a && Math.round(a.top), y: scrollY, rows: l.rows().length }; });
+  const past = () => page.evaluate(id => { const s = document.querySelector('xbb-fast').shadowRoot; const r = s.querySelector(`article.tweet[data-id="${id}"]`).getBoundingClientRect(); scrollBy(0, r.bottom - s.querySelector('.col-head').getBoundingClientRect().bottom + 30); }, first);
+  await past();
+  await page.waitForTimeout(200);
+  await page.evaluate(() => scrollTo(0, 0));
+  await page.waitForTimeout(900);
+  check('seen: scrolled past and back within half a second: the post stays', (await rowIds())[0] === first, { first, rows: (await rowIds()).slice(0, 3) });
+  await past();
+  await page.waitForTimeout(100);
+  const g0 = await geo();
+  const flew = await page.waitForFunction(`!!${S}?.querySelector('.seen-fly')`, null, { timeout: 3000 }).then(() => true, () => false);
+  await page.waitForTimeout(900);
+  const g1 = await geo();
+  const ids1 = await rowIds();
+  check('seen: left behind, it flies into the Seen tab and leaves For you without moving what is on screen', flew && !ids1.includes(first) && g1.id === g0.id && Math.abs(g1.top - g0.top) <= 2 && g1.y < g0.y &&
+    await page.evaluate(id => XBB.fast.seen.has(id) && !document.querySelector('xbb-fast').shadowRoot.querySelector('.seen-fly'), first), { flew, g0, g1 });
   await ctx.close();
 }
 

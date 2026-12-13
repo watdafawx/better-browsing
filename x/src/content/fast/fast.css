@@ -579,3 +579,14 @@ dialog.drawer.center .dr-panel { width: min(640px, calc(100vw - 24px)); height: 
 :host([data-bb-transparent="1"]) .hovercard,
 :host([data-bb-transparent="1"]) .sr-drop,
 :host([data-bb-transparent="1"]) .bt-pop { background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); }
+
+/* Seen tab: a post scrolled past flies into it (views/home.js) */
+.seen-fly { position: fixed; z-index: 30; display: flex; align-items: center; gap: 8px; padding: 8px 16px; box-sizing: border-box; pointer-events: none;
+  background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 6px 20px rgba(0,0,0,.35);
+  white-space: nowrap; overflow: hidden; transform-origin: 50% 50%; animation: seen-fly .5s cubic-bezier(.55, 0, .75, .35) forwards; }
+.seen-fly b { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; }
+.seen-fly span { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
+@keyframes seen-fly { 0% { opacity: 0; transform: translate(0, 8px) scale(1); } 20% { opacity: 1; transform: translate(0, 0) scale(.96); }
+  100% { opacity: .15; transform: translate(var(--dx), var(--dy)) scale(.08); } }
+.tabs button.bump { animation: seen-bump .35s ease-out; }
+@keyframes seen-bump { 40% { color: var(--accent); transform: scale(1.12); } }

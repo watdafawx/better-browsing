@@ -1,7 +1,9 @@
 /* X Fast UI: the Home view. Two tabs, "For you" (HomeTimeline) and "Following" (HomeLatestTimeline), each a
    timeline in the store with its own rows, cursors, heights and scroll position, shown in one virtual list.
      - With fastSeenTab (seen.js): a third tab "Seen" (local, no request), and "For you" leaves out posts already
-       seen: when a page arrives, on coming back to the tab, and on clicking the tab / Home again.
+       seen: when a page arrives, on coming back to the tab, and on clicking the tab / Home again. A post scrolled
+       off the top of "For you" and left there for half a second counts as seen: a small copy flies into the Seen
+       tab and the row goes, once scrolling pauses (scrolling back within that time keeps it).
      - A page that adds no new post is not the end: the next one is asked for, five at most in a row.
      - Boot costs no request: X loads its own Home underneath (hidden) and the passive tap hands us that response
        (XBB.gql.getTapped / onTap). Only when nothing arrived after a few seconds does the view ask itself.
@@ -16,6 +18,7 @@
   const { h } = XBB;
   const fast = XBB.fast, store = fast.store, render = fast.render, seen = fast.seen;
   const DRY_MAX = 5;
+  const LEAVE_MS = 500, IDLE_MS = 180, GHOSTS = 3;
   const TABS = {
     foryou: { op: 'HomeTimeline', label: 'For you' },
     following: { op: 'HomeLatestTimeline', label: 'Following' }
@@ -61,11 +64,85 @@
       overscan: 1,
       estimate: render.estimate,
       mount(row, node) { node.append(render.tweet(store.tweet(row.id), row)); },
-      attached: node => { render.attach(node); if (fast.keys) fast.keys.mark(node); if (tab !== 'seen' && seen.on()) seen.watch(node, node._key); },
-      unmount: node => { seen.unwatch(node); render.release(node); },
+      attached: node => { render.attach(node); if (fast.keys) fast.keys.mark(node); if (tab !== 'seen' && seen.on()) { seen.watch(node, node._key); watchPass(node); } },
+      unmount: node => { seen.unwatch(node); if (passIo) passIo.unobserve(node); render.release(node); },
       onNearEnd: () => loadMore(),
       onError: e => fast.fail('home', 'render: ' + (e && e.message), false)
     });
+
+    // ---------- For you: what is scrolled past leaves for the Seen tab ----------
+    const leaving = new Map();          // key -> timer: off the top, can still be called back
+    const gone = new Set();             // flown: taken out at the next pause in scrolling
+    const shown = new WeakSet();        // row nodes that have been on screen
+    let passIo = null, idleT = 0, scrolledAt = 0, ghosts = 0;
+    const onScrolled = () => { scrolledAt = Date.now(); };
+    addEventListener('scroll', onScrolled, { passive: true });
+    function watchPass(node) {
+      if (tab !== 'foryou' || typeof IntersectionObserver !== 'function') return;
+      // "off the top" is under the sticky header
+      passIo = passIo || new IntersectionObserver(onPass, { rootMargin: `-${Math.max(0, Math.round(headEl.getBoundingClientRect().bottom))}px 0px 0px 0px` });
+      shown.delete(node);
+      passIo.observe(node);
+    }
+    function onPass(entries) {
+      for (const e of entries) {
+        const node = e.target, key = node._key;
+        if (!key) continue;
+        if (e.isIntersecting) { shown.add(node); stay(key); }
+        else if (shown.has(node) && e.boundingClientRect.height && e.rootBounds && e.boundingClientRect.bottom <= e.rootBounds.top + 1 && !leaving.has(key) && !gone.has(key))
+          leaving.set(key, setTimeout(() => leave(key), LEAVE_MS));
+      }
+    }
+    function stay(key) { clearTimeout(leaving.get(key)); leaving.delete(key); gone.delete(key); }
+    function stayAll() { for (const t of leaving.values()) clearTimeout(t); leaving.clear(); gone.clear(); clearTimeout(idleT); idleT = 0; }
+    function leave(key) {
+      leaving.delete(key);
+      if (dead || paused || tab !== 'foryou' || !seen.on() || document.hidden) return;
+      seen.mark(key);
+      if (!seen.has(key)) return;       // a row without a post
+      gone.add(key);
+      fly(store.tweet(key));
+      if (!idleT) idleT = setTimeout(takeOut, IDLE_MS);
+    }
+    // moving rows above the viewport scrolls the page: never in the middle of the user's own scroll
+    function takeOut() {
+      idleT = 0;
+      if (dead || paused || tab !== 'foryou' || !gone.size) return;
+      if (Date.now() - scrolledAt < IDLE_MS) { idleT = setTimeout(takeOut, IDLE_MS); return; }
+      const out = new Set(gone);
+      gone.clear();
+      const list = lists.foryou;
+      // the post under a removed one loses the thread line that led to it
+      const orphans = [];
+      list.rows.forEach((r, i) => { if (i && r.threadPrev && out.has(list.rows[i - 1].key) && !out.has(r.key)) { r.threadPrev = undefined; orphans.push(r.id); } });
+      list.rows = list.rows.filter(r => !out.has(r.key));
+      vl.remove(out);
+      orphans.forEach(refresh);
+      sync();
+      if (!list.rows.length) fill('foryou');
+    }
+    // a small copy of the post goes from the top of the column into the Seen tab
+    function fly(t) {
+      if (!t || !t.author || ghosts >= GHOSTS || (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches)) return;
+      const tabEl = tabBtns.seen, from = listEl.getBoundingClientRect(), to = tabEl.getBoundingClientRect(), top = headEl.getBoundingClientRect().bottom;
+      const g = h('div', { class: 'seen-fly', 'aria-hidden': 'true' }, render.avatar(t.author, 'sm'),
+        h('b', null, t.author.name || t.author.screenName), h('span', null, String(t.text || '').slice(0, 90)));
+      g.style.left = from.left + 'px';
+      g.style.top = top + 'px';
+      g.style.width = from.width + 'px';
+      g.style.setProperty('--dx', (to.left + to.width / 2 - (from.left + from.width / 2)) + 'px');
+      g.style.setProperty('--dy', (to.top + to.height / 2 - top - 24) + 'px');
+      ghosts++;
+      let done = false;
+      const end = () => {
+        if (done) return;
+        done = true; ghosts--; g.remove();
+        tabEl.classList.remove('bump'); void tabEl.offsetWidth; tabEl.classList.add('bump');
+      };
+      g.addEventListener('animationend', end);
+      setTimeout(end, 900);             // no animation (hidden tab): still cleaned up
+      el.append(g);
+    }
 
     // ---------- rows from a timeline response ----------
     function rowsOf(items, list, name) {
@@ -231,6 +308,7 @@
     }
     function select(name) {
       if (!(TABS[name] || (name === 'seen' && seen.on())) || name === tab) return;
+      stayAll();
       lists[tab].scroll = scrollY;
       tab = name;
       try { sessionStorage.setItem(TAB_KEY, name); } catch {}
@@ -283,8 +361,8 @@
 
     // the setting can change while the page is open
     const offSettings = XBB.onSettings(() => {
-      if (seen.on()) { if (!tabBtns.seen.isConnected) { tabs.append(tabBtns.seen); for (const n of vl.nodes()) if (tab !== 'seen') seen.watch(n, n._key); } }
-      else { if (tab === 'seen') select('foryou'); tabBtns.seen.remove(); for (const n of vl.nodes()) seen.unwatch(n); }
+      if (seen.on()) { if (!tabBtns.seen.isConnected) { tabs.append(tabBtns.seen); for (const n of vl.nodes()) if (tab !== 'seen') { seen.watch(n, n._key); watchPass(n); } } }
+      else { stayAll(); if (tab === 'seen') select('foryou'); tabBtns.seen.remove(); for (const n of vl.nodes()) { seen.unwatch(n); if (passIo) passIo.unobserve(n); } }
     });
 
     // first paint: whatever is already here (tapped before we mounted, or kept from an earlier visit)
@@ -298,7 +376,7 @@
       pending: () => lists[tab].pending.length,
       pause(on) {
         paused = !!on;
-        if (on) lists[tab].scroll = scrollY;
+        if (on) { stayAll(); lists[tab].scroll = scrollY; }
         vl.pause(on);
         if (!on) { scrollTo(0, lists[tab].scroll || 0); vl.layoutNow(); sync(); }
       },
@@ -310,6 +388,9 @@
         clearTimeout(fallbackT);
         offTaps.forEach(f => f());
         offSettings();
+        stayAll();
+        if (passIo) passIo.disconnect();
+        removeEventListener('scroll', onScrolled);
         seen.flush();
         vl.destroy();
         el.remove();

@@ -9,7 +9,7 @@
      - Row wrappers are pooled and reused.
    XBB.fast.vlist({ el, estimate(row), mount(row, node), attached(node), unmount(node), onNearEnd(), overscan })
      .setRows(rows, heights)   rows: [{ key, ... }]; heights: a Map key -> px kept by the caller (per timeline)
-     .append(rows) / .prepend(rows) / .refresh() / .pause(on) / .mounted() / .destroy() / .offsetOf(key) */
+     .append(rows) / .prepend(rows) / .remove(keys) / .refresh() / .pause(on) / .mounted() / .destroy() / .offsetOf(key) */
 (() => {
   // Fenwick tree over row heights, capacity a power of two so `find` is a plain binary lift
   function Fenwick() {
@@ -207,6 +207,26 @@
         if (total > lastTotal) { lastTotal = total; el.style.height = Math.ceil(total) + 'px'; }
         if (anchor >= 0) scrollBy({ top: fw.prefix(anchor + more.length) - off - vt, behavior: 'instant' });
         dirty = true;
+        layout();
+      },
+      // Rows gone from anywhere (also above the viewport): the first row on screen that stays does not move
+      remove(keys) {
+        const out = new Set(keys);
+        const vt = viewTop();
+        let a = vt > 0 && rows.length ? fw.find(vt) : -1;
+        while (a >= 0 && a < rows.length && out.has(rows[a].key)) a++;
+        const anchor = a >= 0 && rows[a] ? rows[a].key : null;
+        const off = anchor ? fw.prefix(a) - vt : 0;
+        for (const k of out) release(k);
+        rows = rows.filter(r => !out.has(r.key));
+        fw.build(rows.map(est));
+        const at = new Map(rows.map((r, i) => [r.key, i]));
+        for (const [key, node] of mounted) node._i = at.get(key);
+        // shrink the box only after scrolling, so the scroll is not clamped twice
+        const delta = anchor ? fw.prefix(at.get(anchor)) - off - vt : 0;
+        if (Math.abs(delta) >= 0.5) scrollBy({ top: delta, behavior: 'instant' });
+        lastTotal = fw.total(); el.style.height = Math.ceil(lastTotal) + 'px';
+        nearEndAsked = 0; dirty = true;
         layout();
       },
       refresh: schedule,
