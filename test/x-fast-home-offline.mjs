@@ -199,6 +199,45 @@ const scrollToTweet = (page, id, block = 'center') => page.evaluate(([id, block]
   await ctx.close();
 }
 
+// ---------- the Seen tab (fastSeenTab): read posts leave For you, also after a reload ----------
+{
+  const { ctx, page, srv } = await open({ seed: { fastUi: true, fastSeenTab: true } });
+  await waitTweet(page, '1001');
+  const tabsText = () => page.evaluate(() => [...document.querySelector('xbb-fast').shadowRoot.querySelectorAll('.col-head [role=tab]')].map(b => b.textContent));
+  const rowIds = () => page.evaluate(() => XBB.fast.view().list().rows().map(r => r.id));
+  await page.waitForTimeout(3600);                        // 1 s on screen, then saved
+  const read = await page.evaluate(() => JSON.parse(localStorage.getItem('xbb-fast-seen') || '[]'));
+  const before = await rowIds();
+  check('seen: a third tab; posts on screen for a second are remembered, the ones further down are not, and nothing moves while reading',
+    (await tabsText()).join() === 'For you,Following,Seen' && read.includes('1001') && read.length < 8 && before.includes('1001'), { read, rows: before.length });
+  await page.locator('xbb-fast .tabs [data-tab="seen"]').click();
+  await frames(page);
+  const seenRows = await rowIds();
+  check('seen: the Seen tab lists them, with no request of ours', seenRows.includes('1001') && seenRows.length === read.length && (await dbg(page)).extraRequests === 0, { seenRows, read });
+  await page.locator('xbb-fast .tabs [data-tab="foryou"]').click();
+  await frames(page);
+  const after = await rowIds();
+  check('seen: back on For you they are gone', !after.some(id => read.includes(id)) && after.length > 20, { after: after.slice(0, 5), read });
+  await page.reload();
+  await page.waitForFunction(`!!${S}?.querySelector('article.tweet[data-id]')`, null, { timeout: 8000 });
+  await frames(page);
+  const reloaded = await rowIds();
+  const all = await page.evaluate(() => JSON.parse(localStorage.getItem('xbb-fast-seen') || '[]'));
+  check('seen: after a reload For you leaves them out', !reloaded.some(id => read.includes(id)) && reloaded.length > 0 && read.every(id => all.includes(id)), { reloaded: reloaded.slice(0, 5), read });
+  // everything on the first page read: the next one is asked for by itself, and a page of repeats is not the end
+  await page.evaluate(ids => localStorage.setItem('xbb-fast-seen', JSON.stringify(ids)), (await rowIds()).concat(read, all));
+  const n0 = hits(srv, 'HomeTimeline').filter(q => q.vars.cursor).length;
+  await page.reload();
+  const next = await waitTweet(page, '2100');
+  check('seen: a first page that is all read loads the next one by itself', next && hits(srv, 'HomeTimeline').filter(q => q.vars.cursor).length > n0, hits(srv, 'HomeTimeline').map(q => q.vars.cursor || '-'));
+  await page.locator('xbb-fast .tabs [data-tab="seen"]').click();
+  await page.locator('xbb-fast [data-seen-clear]').click();
+  await frames(page);
+  const cleared = await page.evaluate(() => ({ ls: localStorage.getItem('xbb-fast-seen'), rows: XBB.fast.view().list().rows().length, text: document.querySelector('xbb-fast').shadowRoot.querySelector('.home .state').textContent }));
+  check('seen: Clear empties the list and what is remembered', !cleared.ls && cleared.rows === 0 && /show up here/.test(cleared.text), cleared);
+  await ctx.close();
+}
+
 // ---------- 2. Fast UI on, /home ----------
 {
   const { ctx, page, srv } = await open();

@@ -239,7 +239,7 @@ const click = async (page, sel) => { const b = await page.locator(sel).boundingB
   const eh = await page.evaluate(() => [XBB.mergeSettings({ embedHost: 'fix.kyuubi.dev', embedHostV: 2 }).embedHost, XBB.mergeSettings({ embedHost: 'fxtwitter.com', embedHostV: 2 }).embedHost,
     XBB.mergeSettings({ embedHost: 'fix.kyuubi.dev', embedHostV: 3 }).embedHost, XBB.mergeSettings({}).embedHost, XBB.mergeSettings({}).foxLink]);
   check('settings: a saved fix.kyuubi.dev (it has the fox button now) goes back to vxtwitter.com once; one picked by hand stays; fox button on by default', eh.join() === 'vxtwitter.com,fxtwitter.com,fix.kyuubi.dev,vxtwitter.com,true', eh);
-  check('gear opens the settings panel', panel.inputs === 19 && panel.vol === '40' && panel.host === 'vxtwitter.com', panel);
+  check('gear opens the settings panel', panel.inputs === 20 && panel.vol === '40' && panel.host === 'vxtwitter.com', panel);
   await page.locator('.xbb-settings [data-key="videoLoop"]').click();
   await page.waitForTimeout(300);
   check('clicks inside the panel keep it open and save', await page.evaluate(() => !!document.querySelector('.xbb-settings') && JSON.parse(localStorage.getItem('xbb-userscript-settings')).settings.videoLoop === true), null);

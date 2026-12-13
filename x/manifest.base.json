@@ -1,6 +1,6 @@
 {
   "name": "X Better Browsing",
-  "version": "1.4.40",
+  "version": "1.4.41",
   "description": "X part of the userscript. This file lists the scripts build.js puts into dist/better-browsing.user.js, in load order, and holds the X part's version.",
   "content_scripts": [
     {
@@ -23,6 +23,7 @@
         "content/fast/store.js",
         "content/fast/vlist.js",
         "content/fast/render.js",
+        "content/fast/seen.js",
         "content/fast/feed.js",
         "content/fast/shell.js",
         "content/fast/views/home.js",

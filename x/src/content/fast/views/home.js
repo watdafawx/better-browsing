@@ -1,5 +1,8 @@
 /* X Fast UI: the Home view. Two tabs, "For you" (HomeTimeline) and "Following" (HomeLatestTimeline), each a
    timeline in the store with its own rows, cursors, heights and scroll position, shown in one virtual list.
+     - With fastSeenTab (seen.js): a third tab "Seen" (local, no request), and "For you" leaves out posts already
+       seen: when a page arrives, on coming back to the tab, and on clicking the tab / Home again.
+     - A page that adds no new post is not the end: the next one is asked for, five at most in a row.
      - Boot costs no request: X loads its own Home underneath (hidden) and the passive tap hands us that response
        (XBB.gql.getTapped / onTap). Only when nothing arrived after a few seconds does the view ask itself.
      - Later responses X fetches are placed by their cursor: none = a fresh top page (new posts), the tab's bottom
@@ -11,7 +14,8 @@
    XBB.fast.views.home(shell) -> { el, click(e), refresh(id), top(), showPending(), pending(), pause(on), list(), destroy(), debug() } */
 (() => {
   const { h } = XBB;
-  const fast = XBB.fast, store = fast.store, render = fast.render;
+  const fast = XBB.fast, store = fast.store, render = fast.render, seen = fast.seen;
+  const DRY_MAX = 5;
   const TABS = {
     foryou: { op: 'HomeTimeline', label: 'For you' },
     following: { op: 'HomeLatestTimeline', label: 'Following' }
@@ -24,7 +28,7 @@
   fast.views = fast.views || {};
   fast.views.home = function home(shell) {
     let tab = 'foryou';
-    try { const t = sessionStorage.getItem(TAB_KEY); if (TABS[t]) tab = t; } catch {}
+    try { const t = sessionStorage.getItem(TAB_KEY); if (TABS[t] || (t === 'seen' && seen.on())) tab = t; } catch {}
     const lists = {};
     for (const k in TABS) {
       const l = lists[k] = store.list('home:' + k);
@@ -32,15 +36,21 @@
       l.loading = false;
       l.error = '';
       l.done = false;
+      l.dry = 0;              // pages in a row that added nothing
     }
+    // the Seen tab: a local snapshot, rebuilt each time it is opened
+    lists.seen = { rows: [], keys: new Set(), heights: new Map(), cursors: { top: null, bottom: null }, pending: [], loading: false, error: '', done: true, dry: 0, scroll: 0 };
     let dead = false, paused = false;
+    const skip = (name, id) => name === 'foryou' && seen.on() && seen.has(id);
 
     // ---------- DOM ----------
     const tabBtns = {};
-    const tabs = h('div', { class: 'tabs', role: 'tablist' }, Object.keys(TABS).map(k =>
-      tabBtns[k] = h('button', { type: 'button', role: 'tab', 'data-tab': k, 'aria-selected': String(k === tab) }, TABS[k].label)));
+    const tabButton = (k, label) => tabBtns[k] = h('button', { type: 'button', role: 'tab', 'data-tab': k, 'aria-selected': String(k === tab) }, label);
+    const tabs = h('div', { class: 'tabs', role: 'tablist' }, Object.keys(TABS).map(k => tabButton(k, TABS[k].label)));
+    tabButton('seen', 'Seen');          // in the bar only while the setting is on
+    const clearSeen = h('button', { class: 'new-pill', type: 'button', hidden: true, 'data-seen-clear': '' }, 'Clear seen posts');
     const pill = h('button', { class: 'new-pill', type: 'button', hidden: true, 'data-pill': '' });
-    const headEl = h('div', { class: 'col-head' }, tabs, pill);
+    const headEl = h('div', { class: 'col-head' }, tabs, pill, clearSeen);
     const listEl = h('div', { class: 'vlist', role: 'feed', 'aria-busy': 'false' });
     const stateEl = h('div', { class: 'state' });
     const el = h('div', { class: 'home' }, headEl, listEl, stateEl);
@@ -51,24 +61,24 @@
       overscan: 1,
       estimate: render.estimate,
       mount(row, node) { node.append(render.tweet(store.tweet(row.id), row)); },
-      attached: node => { render.attach(node); if (fast.keys) fast.keys.mark(node); },
-      unmount: node => render.release(node),
+      attached: node => { render.attach(node); if (fast.keys) fast.keys.mark(node); if (tab !== 'seen' && seen.on()) seen.watch(node, node._key); },
+      unmount: node => { seen.unwatch(node); render.release(node); },
       onNearEnd: () => loadMore(),
       onError: e => fast.fail('home', 'render: ' + (e && e.message), false)
     });
 
     // ---------- rows from a timeline response ----------
-    function rowsOf(items, list) {
+    function rowsOf(items, list, name) {
       const out = [];
-      const seen = new Set();
+      const taken = new Set();
       for (let i = 0; i < items.length; i++) {
         const it = items[i];
         if (it.kind !== 'tweet' || !it.tweet || !it.tweet.id) continue;
         const t = store.put(it.tweet);
-        if (list.keys.has(t.id) || seen.has(t.id)) continue;
-        seen.add(t.id);
+        if (list.keys.has(t.id) || taken.has(t.id) || skip(name, t.id)) continue;
+        taken.add(t.id);
         const prev = items[i - 1], next = items[i + 1];
-        const inMod = x => x && x.kind === 'tweet' && it.moduleId && x.moduleId === it.moduleId;
+        const inMod = x => x && x.kind === 'tweet' && it.moduleId && x.moduleId === it.moduleId && !(x.tweet && skip(name, x.tweet.id));
         out.push({ key: t.id, id: t.id, threadPrev: inMod(prev) || undefined, threadNext: inMod(next) || undefined });
       }
       return out;
@@ -89,19 +99,23 @@
         fast.fail('home', `schema: no timeline in ${TABS[name].op}`, true);
         return -1;
       }
-      const rows = rowsOf(tl.items, list);
-      if (where === 'replace' || !list.rows.length) {
+      const rows = rowsOf(tl.items, list, name);
+      const posts = tl.items.filter(it => it.kind === 'tweet' && it.tweet && it.tweet.id).length;
+      if (rows.length) list.dry = 0; else if (posts) list.dry++;
+      if (where === 'replace' || (!list.rows.length && where !== 'bottom')) {
         list.rows = rows; list.keys = new Set(rows.map(r => r.key));
         list.cursors.top = tl.cursors.top; list.cursors.bottom = tl.cursors.bottom;
         list.loadedAt = Date.now();
         if (name === tab) vl.setRows(list.rows, list.heights);
+        if (!rows.length && posts) setTimeout(() => fill(name), 0);
       } else if (where === 'bottom') {
         for (const r of rows) { list.rows.push(r); list.keys.add(r.key); }
-        // no new cursor, the same cursor again, or nothing new: the end of this timeline
+        // no new cursor, the same cursor again, or a page without posts: the end of this timeline
         const sent = list.cursors.bottom;
         list.cursors.bottom = tl.cursors.bottom || null;
-        if (!tl.cursors.bottom || tl.cursors.bottom === sent || !rows.length) list.done = true;
+        if (!tl.cursors.bottom || tl.cursors.bottom === sent || !posts) list.done = true;
         if (name === tab) vl.append(rows);
+        if (!rows.length && !list.done) setTimeout(() => fill(name), 0);
       } else {
         if (tl.cursors.top) list.cursors.top = tl.cursors.top;
         if (rows.length) {
@@ -166,13 +180,20 @@
       if (paused || list.loading || list.done || !list.cursors.bottom || !list.rows.length) return;
       request(tab, 'bottom');
     }
+    // the last page added nothing (all seen, or repeats): the list would not ask again by itself
+    function fill(name) {
+      const list = lists[name];
+      if (dead || paused || name !== tab || list.loading || list.done || !list.cursors.bottom || list.dry >= DRY_MAX) { sync(); return; }
+      request(name, 'bottom');
+    }
     // Nothing tapped yet: when the MV3 extension is blocking X's JS (Zero-JS mode), X will never make a
     // passive tap, so fetch immediately at 0 ms. Otherwise give X a brief head start to tap its boot call.
     let fallbackT = 0;
     function ensure(name) {
       clearTimeout(fallbackT);
       const list = lists[name];
-      if (list.rows.length || list.loading) return;
+      if (name === 'seen' || list.rows.length || list.loading) return;
+      if (list.cursors.bottom) { fill(name); return; }     // loaded, but nothing left to show
       if (name === 'foryou' && !(XBB.ext && XBB.ext.blocking())) {
         fallbackT = setTimeout(() => { if (!dead && !lists.foryou.rows.length) request('foryou', 'replace'); }, FALLBACK_MS);
       } else request(name, 'replace');
@@ -184,23 +205,40 @@
       if (dead) return;
       const list = lists[tab];
       for (const k in tabBtns) tabBtns[k].setAttribute('aria-selected', String(k === tab));
+      clearSeen.hidden = !(tab === 'seen' && list.rows.length);
       const n = list.pending.length;
       pill.hidden = !n;
       if (n) pill.textContent = `Show ${n} post${n === 1 ? '' : 's'}`;
       listEl.setAttribute('aria-busy', String(!!list.loading));
       let st = null;
-      if (list.error) st = h('div', null, list.error, h('div', null, h('button', { class: 'btn', type: 'button', 'data-retry': '' }, 'Retry')));
+      const retry = () => h('div', null, h('button', { class: 'btn', type: 'button', 'data-retry': '' }, 'Retry'));
+      if (tab === 'seen') st = list.rows.length ? null : h('div', null, 'Posts you have had on screen show up here.');
+      else if (list.error) st = h('div', null, list.error, retry());
+      else if (!list.loading && list.dry >= DRY_MAX) st = h('div', null, 'Only posts you have already seen for now.', retry());
       else if (list.loading || (!list.rows.length && !list.done)) st = h('div', { class: 'spinner', role: 'progressbar', 'aria-label': 'Loading' });
       else if (list.done || !list.cursors.bottom) st = list.rows.length ? null : h('div', null, 'Nothing to see here yet.');
       stateEl.replaceChildren(...(st ? [st] : []));
       shell.setStat(`⚡ ${list.rows.length} posts · ${fast.extraRequests || 0} extra requests`);
     }
 
+    // For you without what has been seen since it was shown (their keys stay, so they do not come back)
+    function prune() {
+      const l = lists.foryou;
+      const rows = l.rows.filter(r => !skip('foryou', r.id));
+      if (rows.length === l.rows.length) return false;
+      l.rows = rows; l.scroll = 0; l.dry = 0;
+      return true;
+    }
     function select(name) {
-      if (!TABS[name] || name === tab) return;
+      if (!(TABS[name] || (name === 'seen' && seen.on())) || name === tab) return;
       lists[tab].scroll = scrollY;
       tab = name;
       try { sessionStorage.setItem(TAB_KEY, name); } catch {}
+      if (name === 'seen') {
+        const l = lists.seen;
+        l.rows = seen.list().map(t => { if (!store.tweet(t.id)) store.put(t); return { key: t.id, id: t.id }; });
+        l.scroll = 0;
+      } else if (name === 'foryou') prune();
       vl.setRows(lists[name].rows, lists[name].heights);
       scrollTo(0, lists[name].scroll || 0);
       vl.layoutNow();
@@ -209,14 +247,19 @@
     }
     function showPending() {
       const list = lists[tab];
-      const rows = list.pending;
+      const rows = list.pending.filter(r => !skip(tab, r.id));
       list.pending = [];
       list.rows = rows.concat(list.rows);
       vl.setRows(list.rows, list.heights);
       top();
       sync();
     }
-    function top() { scrollTo(0, 0); vl.layoutNow(); }
+    // to the top (the tab or Home clicked again, new posts): For you starts fresh
+    function top() {
+      if (tab === 'foryou' && prune()) { vl.setRows(lists.foryou.rows, lists.foryou.heights); sync(); }
+      scrollTo(0, 0); vl.layoutNow();
+      ensure(tab);
+    }
 
     function refresh(id) {
       for (const node of vl.nodes()) {
@@ -233,11 +276,19 @@
       const tb = t.closest('[data-tab]');
       if (tb) { e.preventDefault(); if (tb.dataset.tab === tab) { top(); } else select(tb.dataset.tab); return true; }
       if (t.closest('[data-pill]')) { e.preventDefault(); showPending(); return true; }
-      if (t.closest('[data-retry]')) { e.preventDefault(); const l = lists[tab]; l.error = ''; request(tab, l.rows.length ? 'bottom' : 'replace'); return true; }
+      if (t.closest('[data-seen-clear]')) { e.preventDefault(); seen.clear(); lists.seen.rows = []; if (tab === 'seen') { vl.setRows([], lists.seen.heights); scrollTo(0, 0); } sync(); return true; }
+      if (t.closest('[data-retry]')) { e.preventDefault(); const l = lists[tab]; l.error = ''; l.dry = 0; request(tab, l.cursors.bottom ? 'bottom' : 'replace'); return true; }
       return false;
     }
 
+    // the setting can change while the page is open
+    const offSettings = XBB.onSettings(() => {
+      if (seen.on()) { if (!tabBtns.seen.isConnected) { tabs.append(tabBtns.seen); for (const n of vl.nodes()) if (tab !== 'seen') seen.watch(n, n._key); } }
+      else { if (tab === 'seen') select('foryou'); tabBtns.seen.remove(); for (const n of vl.nodes()) seen.unwatch(n); }
+    });
+
     // first paint: whatever is already here (tapped before we mounted, or kept from an earlier visit)
+    if (tab === 'seen') lists.seen.rows = seen.list().map(t => { if (!store.tweet(t.id)) store.put(t); return { key: t.id, id: t.id }; });
     vl.setRows(lists[tab].rows, lists[tab].heights);
     ensure(tab);
     sync();
@@ -258,6 +309,8 @@
         dead = true;
         clearTimeout(fallbackT);
         offTaps.forEach(f => f());
+        offSettings();
+        seen.flush();
         vl.destroy();
         el.remove();
       },

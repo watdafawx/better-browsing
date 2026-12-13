@@ -33,6 +33,8 @@ Same shape, global `XBB`. `x/README.md` describes the features and how they work
 - Shadow-root attributes must not reuse names video.js puts on videos (`data-xbb-native` is a video mark; the shell button is `data-xbb-to-native`).
 - Text from X goes in as text nodes only; icons are our own constant markup.
 
+- **Seen tab** (`fastSeenTab`, off by default; `fast/seen.js`): a row on screen for 1 s (half the post, or half the viewport) is remembered in localStorage (`xbb-fast-seen` ids, `xbb-fast-seen-posts` last 200 records). "For you" leaves those out as pages arrive, on coming back to the tab and on clicking it / Home again; "Seen" lists them. Why: X's own page is hidden, so X never learns what was read and serves it again. A page that adds no row is not the end (`list.dry`, five in a row at most); "end" means no new cursor or a page without posts.
+
 ### X Fast UI, Milestone 3 (overlays: lightbox, thread drawer, keys)
 
 `x/src/content/fast/lightbox.js`, `drawer.js`, `keys.js` (after views/home.js, before router.js). `npm run test:x:overlay` (`test/x-fast-overlay-offline.mjs`, TweetDetail fixtures in the 2026 Relay shape, one run with no TweetDetail op).

@@ -25,6 +25,7 @@ XBB.DEFAULTS = {
   fastUiNativeButton: true,   // "Native X" button in the Fast UI top bar (Alt+Shift+X works either way)
   fastUiKeys: true,           // Fast UI keyboard shortcuts (j/k/o/m/l/t/b/c, /, .) and Alt+Shift+X (Fast UI <-> X's own page)
   fastUiShowSensitive: false, // show sensitive media in Fast UI without the blur overlay
+  fastSeenTab: false,         // Home: posts you have had on screen move to a "Seen" tab; For you skips them
 
   // Page
   lighterPage: true,          // no backdrop blur
