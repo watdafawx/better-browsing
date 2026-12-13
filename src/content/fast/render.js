@@ -19,8 +19,8 @@
     const clean = String(name || '?').replace(/^(r|u)\//i, '');
     const el = h('span', { class: 'ic', 'aria-hidden': 'true', style: { background: `hsl(${hue(clean)} 45% 42%)` } }, clean.charAt(0).toUpperCase());
     if (size) Object.assign(el.style, { width: size + 'px', height: size + 'px' });
-    const u = httpsImg(url);
-    if (u && !/avatars\/defaults\//.test(u)) { el.style.backgroundImage = `url("${u.replace(/"/g, '%22')}")`; el.style.backgroundSize = 'cover'; el.textContent = ''; }
+    const u = httpsImg(url);   // a user's default avatar too: Reddit shows it
+    if (u) { el.style.backgroundImage = `url("${u.replace(/"/g, '%22')}")`; el.style.backgroundSize = 'cover'; el.textContent = ''; }
     return el;
   }
 
@@ -190,7 +190,7 @@
       onSub ? null : icon(p.subName, p.subIcon),
       onSub ? null : h('a', { class: 'sub', href: subPath(p.subName), 'data-go': '' }, p.sub || 'r/' + p.subName),
       onSub ? null : h('span', { class: 'dot' }),
-      p.author ? h('a', { href: userPath(p.author), 'data-go': '' }, 'u/' + p.author) : null,
+      p.author ? h('a', { class: 'au', href: userPath(p.author), 'data-go': '' }, httpsImg(p.authorIcon) ? icon(p.author, p.authorIcon) : null, 'u/' + p.author) : null,
       h('span', { class: 'dot' }),
       h('time', { title: p.created ? new Date(p.created).toLocaleString() : '' }, ago(p.created)),
       p.nsfw ? h('span', { class: 'tag nsfw' }, 'NSFW') : null,

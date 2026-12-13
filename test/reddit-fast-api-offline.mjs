@@ -100,6 +100,7 @@ try {
     txt.ratio === 0.95 && txt.created === Date.UTC(2026, 11, 6, 16, 56, 7, 391) && txt.sub === 'r/testsub' && txt.subName === 'testsub' && txt.author === 'some_author' &&
     txt.flair === 'Discussion' && txt.spoiler && txt.joined && txt.rec === 'user_to_post' && txt.vote === 0, txt);
   check('text: body kept raw (sanitized on render)', txt.text.includes('<strong>world</strong>'), txt.text);
+  check('pictures: `icon` is the author\'s, the sub\'s comes from the credit bar', txt.authorIcon.includes('profileIcon_a') && txt.subIcon === 'https://styles.redditmedia.com/t5_test1/icon.png', [txt.authorIcon, txt.subIcon]);
   check('multi_media maps to text; unknown types (crosspost) to link', P.aaa008.kind === 'text' && P.aaa008.type === 'multi_media' && P.aaa007.kind === 'link', [P.aaa008.kind, P.aaa007.kind]);
   check('landed: the route\'s reload-url is learned (rbe-ops-v1)', (await E(() => RBE.fast.api.learned().reload['/'])) === HOME_RELOAD, await E(() => RBE.fast.api.learned()));
 
@@ -135,6 +136,7 @@ try {
   const sub1 = await E(() => RBE.fast.api.first('/r/testsub/', { seen: new Set() }));
   check('first(): unknown route → its own HTML document, one request; sub header read', since(i).length === 1 && since(i)[0].url === '/r/testsub/' && sub1.ok &&
     sub1.posts.map(p => p.id).join() === 't3_ddd001,t3_ddd002' && sub1.sub && sub1.sub.name === 'testsub' && sub1.sub.weekly === 414429 && sub1.next === SUB_NEXT, { reqs: since(i), sub: sub1.sub, ids: sub1.posts.map(p => p.id) });
+  check('first(): the sub\'s picture from the page header', sub1.sub && sub1.sub.icon === 'https://styles.redditmedia.com/t5_test1/head.png', sub1.sub);
   check('first(): the document taught the route\'s reload-url', (await E(() => RBE.fast.api.learned().reload['/r/testsub'])) === SUB_RELOAD, await E(() => RBE.fast.api.learned()));
   i = mark();
   const sub2 = await E(() => RBE.fast.api.first('/r/testsub/', { seen: new Set() }));

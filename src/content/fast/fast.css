@@ -81,6 +81,8 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .row + .row .card, .sep { border-top: 1px solid var(--border); }
 .hd { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--weak); min-width: 0; }
 .hd .ic { width: 20px; height: 20px; font-size: 10px; }
+.hd .au { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
+.hd .au .ic { width: 18px; height: 18px; }
 .hd a:hover { text-decoration: underline; color: var(--text); }
 .hd .sub { color: var(--text); font-weight: 600; }
 .hd .dot::before { content: "•"; }

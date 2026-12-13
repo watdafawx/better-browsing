@@ -7,9 +7,10 @@ export const post = (id, type, extra = {}, inner = '') => `<shreddit-post ${attr
   'data-ks-item': true, class: 'block relative cursor-pointer', permalink: `/r/testsub/comments/${id}/a_title/`, 'content-href': `https://www.reddit.com/r/testsub/comments/${id}/a_title/`,
   'view-context': 'AggregateFeed', 'comment-count': '12', 'view-type': 'cardView', feedindex: '0', 'created-timestamp': '2026-12-06T16:56:07.391000+0000', domain: 'self.testsub',
   id: 't3_' + id, 'post-title': 'Title of ' + id, 'post-type': type, score: '42', 'upvote-ratio': '0.95', 'subreddit-id': 't5_test1', 'subreddit-prefixed-name': 'r/testsub',
-  'author-id': 't2_auth1', author: 'some_author', icon: 'https://styles.redditmedia.com/t5_test1/icon.png', 'recommendation-source': 'user_to_post', 'subreddit-name': 'testsub',
+  'author-id': 't2_auth1', author: 'some_author', icon: 'https://styles.redditmedia.com/t5_auth/styles/profileIcon_a.png', 'recommendation-source': 'user_to_post', 'subreddit-name': 'testsub',
   'item-state': 'UNMODERATED', ...extra })}>
   <a slot="full-post-link" href="/r/testsub/comments/${id}/a_title/"></a>
+  <span slot="credit-bar"><img class="mb-0 shreddit-subreddit-icon__icon round" alt="" src="https://styles.redditmedia.com/t5_test1/icon.png"></span>
   <shreddit-post-flair slot="post-flair"><span> Discussion </span></shreddit-post-flair>
   ${inner}
 </shreddit-post>`;
@@ -94,7 +95,7 @@ export const HOME_P2 = `${post('aaa003', 'video', {}, VIDEO('aaa003'))}${post('b
 export const HOME_P3 = `<div class="end-of-feed"></div>`;
 export const RELOAD_P1 = `${post('ccc001', 'image', {}, IMG('ccc001'))}${post('ccc002', 'text', {}, TEXT('ccc002'))}${partial(HOME_NEXT)}`;
 export const DRIFT = `<shreddit-post data-post-id="t3_x1" title="renamed attrs"></shreddit-post><shreddit-post data-post-id="t3_x2"></shreddit-post>${partial(HOME_NEXT2)}`;
-export const SUB_DOC = doc('r/testsub', `<shreddit-subreddit-header name="testsub" subreddit-id="t5_test1" display-name="Test Sub" prefixed-name="r/testsub" description="A test community" weekly-active-users="414429" weekly-contributions="3724" router-name="subreddit"></shreddit-subreddit-header>
+export const SUB_DOC = doc('r/testsub', `<div class="masthead"><img class="shreddit-subreddit-icon__icon" alt="" src="https://styles.redditmedia.com/t5_test1/head.png"></div><shreddit-subreddit-header name="testsub" subreddit-id="t5_test1" display-name="Test Sub" prefixed-name="r/testsub" description="A test community" weekly-active-users="414429" weekly-contributions="3724" router-name="subreddit"></shreddit-subreddit-header>
   <shreddit-feed navigation-session-id="s-1" reload-url="${SUB_RELOAD}">${post('ddd001', 'image', {}, IMG('ddd001'))}${post('ddd002', 'text', {}, TEXT('ddd002'))}${AD('adv003')}${partial(SUB_NEXT)}</shreddit-feed>`);
 export const SUB_RELOAD_P = `${post('eee001', 'text', {}, TEXT('eee001'))}${partial(SUB_NEXT)}`;
 export const NOFEED_DOC = doc('Something else', `<main><h1>Not a feed</h1></main>`);

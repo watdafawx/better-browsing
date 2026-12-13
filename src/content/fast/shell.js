@@ -51,7 +51,8 @@
     }
     return subInfo.get(k) || null;
   }
-  const recent = () => { try { const a = JSON.parse(localStorage.getItem(RECENT) || '[]'); if (!Array.isArray(a)) return []; const seen = new Set(); return a.filter(x => x && typeof x.n === 'string' && !seen.has(x.n.toLowerCase()) && seen.add(x.n.toLowerCase())).slice(0, 15); } catch { return []; } };
+  // before 1.10.14 an author's picture could be stored as the sub's: drop those
+  const recent = () => { try { const a = JSON.parse(localStorage.getItem(RECENT) || '[]'); if (!Array.isArray(a)) return []; const seen = new Set(); return a.filter(x => x && typeof x.n === 'string' && !seen.has(x.n.toLowerCase()) && seen.add(x.n.toLowerCase())).map(x => (/snoovatar|profileIcon|avatars\/defaults/.test(x.i) ? { n: x.n, i: '' } : x)).slice(0, 15); } catch { return []; } };
   function remember(name, icon) {
     if (!name || /^(popular|all)$/i.test(name) || name.includes('+')) return;
     const all = recent(), same = x => x.n.toLowerCase() === name.toLowerCase();
@@ -59,6 +60,9 @@
     a.unshift({ n: name, i: icon || (old && old.i) || '' });
     try { localStorage.setItem(RECENT, JSON.stringify(a.slice(0, 15))); } catch {}
   }
+
+  // the picture of a sub view: from its page header, else from a post of a feed that shows it
+  const subPicOf = v => (v.sub && v.sub.icon) || (v.posts.find(p => p.subIcon && p.subName.toLowerCase() === v.route.sub.toLowerCase()) || {}).subIcon || '';
 
   // ---------- views ----------
   function newView(r) {
@@ -103,7 +107,7 @@
       const n = addPosts(v, r.posts);
       v.next = r.next || '';
       v.done = !v.next;
-      if (isFirst && v === view) { header(); if (v.route.key === 'sub') remember(v.route.sub, (v.posts.find(p => p.subIcon && p.subName.toLowerCase() === v.route.sub.toLowerCase()) || {}).subIcon); }
+      if (isFirst && v === view) { header(); if (v.route.key === 'sub') remember(v.route.sub, subPicOf(v)); }
       log(isFirst ? 'first page' : 'page', v.url, '+' + n, 'posts', r.counts ? '(ads dropped ' + r.counts.ads + ')' : '', v.done ? 'end' : '');
       foot();
       // a page whose posts were all dupes/ads: keep going while the list is short
@@ -210,7 +214,7 @@
     if (r.key === 'search') { ui.head.replaceChildren(...searchHeader(r)); return; }
     if (r.key !== 'sub') { ui.head.replaceChildren(); return; }
     const name = s && s.name && s.name.toLowerCase() === r.sub.toLowerCase() ? s.name : r.sub;
-    const icon = (view.posts.find(p => p.subName.toLowerCase() === r.sub.toLowerCase()) || {}).subIcon;
+    const icon = subPicOf(view);
     const meta = s && s.name ? [s.weekly ? RBE.num(s.weekly) + ' weekly visitors' : '', s.contributions ? RBE.num(s.contributions) + ' weekly contributions' : ''].filter(Boolean).join(' · ') : '';
     const special = /^(popular|all)$/i.test(r.sub) || r.sub.includes('+');
     const base = '/r/' + r.sub + '/';
@@ -285,7 +289,8 @@
       item('/', 'Home', h('span', { class: 'ic' }, RBE.icon('home', '⌂')), route.key === 'home'),
       item('/r/popular/', 'Popular', h('span', { class: 'ic' }, RBE.icon('popular', '↗')), cur === 'popular'),
       recent().length ? h('h4', { class: 'rhd' }, h('span', null, 'Recent'), h('button', { class: 'clr', 'data-act': 'clear-recent', title: 'Clear recent communities' }, 'Clear')) : null,
-      ...recent().map(x => item('/r/' + x.n + '/', 'r/' + x.n, R().icon(x.n, x.i), cur === x.n.toLowerCase())),
+      // a visit that stored no picture: the joined list may have it
+      ...recent().map(x => item('/r/' + x.n + '/', 'r/' + x.n, R().icon(x.n, x.i || ((cs.find(c => c.n.toLowerCase() === x.n.toLowerCase()) || {}).i)), cur === x.n.toLowerCase())),
       cs.length ? h('button', { class: 'rh', 'data-act': 'comms', 'aria-expanded': String(open) }, h('span', null, 'Communities'), h('span', { class: 'cnt' }, cs.length + ' ' + (open ? '▾' : '▸'))) : null,
       ...(open ? cs.map(x => item('/r/' + x.n + '/', 'r/' + x.n, R().icon(x.n, x.i), cur === x.n.toLowerCase(), x.fav)) : [])].filter(Boolean));
   }

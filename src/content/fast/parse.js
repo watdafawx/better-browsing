@@ -111,9 +111,13 @@
   // One <shreddit-post> → a raw record for model.post (null-safe; the model rejects what lacks id/permalink)
   function record(el) {
     const type = attr(el, 'post-type');
+    // `icon` is the author's picture; the sub's is in the credit bar (only on feeds of several subs, seen 2026-12-13)
+    const authorIcon = https(attr(el, 'icon'));
+    const subIcon = https(attr(el.querySelector('[slot="credit-bar"] img.shreddit-subreddit-icon__icon'), 'src')) ||
+      (/^u_/.test(attr(el, 'subreddit-name')) ? authorIcon : '');
     return {
-      id: attr(el, 'id'), type,
-      sub: attr(el, 'subreddit-prefixed-name'), subName: attr(el, 'subreddit-name'), subId: attr(el, 'subreddit-id'), subIcon: https(attr(el, 'icon')),
+      id: attr(el, 'id'), type, authorIcon,
+      sub: attr(el, 'subreddit-prefixed-name'), subName: attr(el, 'subreddit-name'), subId: attr(el, 'subreddit-id'), subIcon,
       author: attr(el, 'author'), authorId: attr(el, 'author-id'),
       title: attr(el, 'post-title'), permalink: attr(el, 'permalink'), url: attr(el, 'content-href'), domain: attr(el, 'domain'),
       created: attr(el, 'created-timestamp'), score: attr(el, 'score'), comments: attr(el, 'comment-count'), ratio: attr(el, 'upvote-ratio'),
@@ -193,6 +197,11 @@
       out.sub = { id: attr(hdr, 'subreddit-id'), name: attr(hdr, 'name'), title: attr(hdr, 'display-name'), prefixed: attr(hdr, 'prefixed-name'),
         description: attr(hdr, 'description').slice(0, 500), weekly: parseInt(attr(hdr, 'weekly-active-users'), 10) || 0,
         contributions: parseInt(attr(hdr, 'weekly-contributions'), 10) || 0, joined: hdr.hasAttribute('is-subscribed') };
+      // the sub's own picture: its posts on this page show their authors'
+      const pic = node.querySelector('.masthead img.shreddit-subreddit-icon__icon') ||
+        [...node.querySelectorAll('img.shreddit-subreddit-icon__icon')].find(i => !i.closest('shreddit-post, aside'));
+      const icon = https(attr(pic, 'src'));
+      if (icon) out.sub.icon = icon;   // never '': shell.js merges this over what it already knows
     }
     out.user = userHeader(node);
     const seen = opts.seen instanceof Set ? opts.seen : null;

@@ -1,6 +1,6 @@
 /* Reddit Fast UI: the post model. Pure and defensive: never throws, never touches the network.
    parse.js reads Reddit's markup into these shapes; views render them.
-     Post = { id, sub, subName, subId, subIcon, author, authorId, title, permalink, url, domain, kind, type,
+     Post = { id, sub, subName, subId, subIcon, author, authorId, authorIcon, title, permalink, url, domain, kind, type,
               created, score, comments, ratio, nsfw, spoiler, joined, vote, rec, flair, text,
               media: null | { ratio, w, h, blurred, items: [{ type: 'image', url, preview, srcset, w, h }],
                               video: null | { hls, poster, mp4, captions }, embed: null | { src, provider } } }
@@ -59,7 +59,7 @@
       return {
         id: raw.id, type, kind,
         sub: prefixed, subName: str(raw.subName) || prefixed.replace(/^r\//, ''), subId: str(raw.subId), subIcon: str(raw.subIcon),
-        author: str(raw.author), authorId: str(raw.authorId),
+        author: str(raw.author), authorId: str(raw.authorId), authorIcon: str(raw.authorIcon),
         title: str(raw.title), permalink, url: str(raw.url), domain: str(raw.domain),
         created: time(raw.created), score: num(raw.score), comments: num(raw.comments), ratio: num(raw.ratio),
         nsfw: !!raw.nsfw, spoiler: !!raw.spoiler, joined: !!raw.joined, vote: raw.vote === 1 || raw.vote === -1 ? raw.vote : 0,
