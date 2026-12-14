@@ -188,6 +188,7 @@ const fixtures = async route => {
     const p = byId[m[1]];
     return route.fulfill({ status: p && hdr ? 200 : 404, contentType: 'application/json', body: JSON.stringify(p ? { items: [p] } : {}) });
   }
+  if (u.pathname === '/expired.jpg') return route.fulfill({ status: 403, body: '' });
   if (u.pathname.endsWith('.jpg')) return route.fulfill({ status: 200, contentType: 'image/png', body: PNG });
   if (u.pathname.endsWith('.mp4')) return route.fulfill({ status: 404, body: '' });
   if (u.pathname.startsWith('/explore')) return route.fulfill({ status: 200, contentType: 'text/html', body: explore });
@@ -641,6 +642,23 @@ check('not interested: Undo', undo?.body.m_pk === mediaId('SINGLECCCCC') && unhi
     hoverPinned.head === 'Quick send' && hoverPinned.keys.join(',') === 'thread:9001' && hoverSent &&
     hoverTop5.head === 'Top 5' && hoverTop5.count === 3,
     { hoverPinned, hoverSent, hoverTop5 });
+
+  // A pin whose picture URL has expired gets the current one, saved back to the pin
+  await page.evaluate(() => IGB.saveSetting('pinnedShareRecipients',
+    [{ type: 'user', id: '101', name: 'Alice DM', sub: '@alice_dm', avatar: 'https://cdn.example.test/expired.jpg' }]));
+  await page.mouse.move(sb.x + sb.width / 2, sb.y + sb.height / 2);
+  const shareBox3 = await page.locator('.igb-tools .igb-share-btn').boundingBox();
+  await page.mouse.move(shareBox3.x + shareBox3.width / 2, shareBox3.y + shareBox3.height / 2);
+  await page.waitForSelector('.igb-share-hover img[src$="/u1.jpg"]', { timeout: 3000 }).catch(() => {});
+  const refreshed = await page.evaluate(() => ({
+    img: document.querySelector('.igb-share-hover img')?.getAttribute('src'),
+    saved: IGB.settings.pinnedShareRecipients[0]?.avatar
+  }));
+  await page.mouse.move(5, 5);
+  await page.waitForTimeout(300);
+  await page.evaluate(() => IGB.saveSetting('pinnedShareRecipients', []));
+  check('quick share: an expired pinned picture is replaced and saved',
+    refreshed.img === 'https://cdn.example.test/u1.jpg' && refreshed.saved === refreshed.img, refreshed);
 
   // Bonus fix: non-media modal [role="dialog"] in viewport center hides .igb-tools
   await page.evaluate(() => {

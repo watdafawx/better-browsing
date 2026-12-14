@@ -205,12 +205,40 @@
     pop.style.top = Math.round(y) + 'px';
   }
 
-  function avatarEl(r) {
-    if (r.avatar) {
-      return h('img', { class: 'igb-share-av', src: r.avatar, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer' });
+  // Instagram's picture URLs are signed and expire (`oe=`), so the one saved with a pin stops loading.
+  // Find the current one (recent chats, then a search by username or name) and save it to the pin.
+  const freshAvatars = new Map(); // rKey -> Promise<url or ''>
+  let lookups = Promise.resolve(); // one at a time: a whole pinned list can fail at once
+  function freshAvatar(r) {
+    const k = rKey(r);
+    if (!freshAvatars.has(k)) {
+      const match = list => list.find(x => rKey(x) === k && x.avatar && x.avatar !== r.avatar)?.avatar;
+      lookups = lookups.then(async () => {
+        const q = r.sub?.startsWith('@') ? r.sub.slice(1) : r.name;
+        const url = match(await fetchRecent()) || match(await searchRecipients(q)) || '';
+        const pinned = getPinned();
+        if (url && pinned.some(p => rKey(p) === k)) {
+          const next = pinned.map(p => (rKey(p) === k ? { ...p, avatar: url } : p));
+          IGB.settings.pinnedShareRecipients = next;
+          await IGB.saveSetting('pinnedShareRecipients', next);
+        }
+        return url;
+      }).catch(() => '');
+      freshAvatars.set(k, lookups);
     }
+    return freshAvatars.get(k);
+  }
+
+  function avatarEl(r, retry = true) {
     const letter = (r.name || r.sub || '?').replace(/^@/, '').charAt(0).toUpperCase() || '?';
-    return h('span', { class: 'igb-share-av igb-share-av-fb', 'aria-hidden': 'true' }, letter);
+    const fallback = h('span', { class: 'igb-share-av igb-share-av-fb', 'aria-hidden': 'true' }, letter);
+    if (!r.avatar) return fallback;
+    const img = h('img', { class: 'igb-share-av', src: r.avatar, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer' });
+    img.addEventListener('error', () => {
+      img.replaceWith(fallback);
+      if (retry) freshAvatar(r).then(url => { if (url) fallback.replaceWith(avatarEl({ ...r, avatar: url }, false)); });
+    }, { once: true });
+    return img;
   }
 
   IGB.openQuickShare = function (anchorEl, post) {
