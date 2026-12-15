@@ -115,6 +115,17 @@
   // Instagram lays a transparent overlay (its play button, mute button, tag icon, double-tap like)
   // over every <video>, so the browser's own controls can't be clicked. Find whatever sits on top of
   // the video and mark the sibling subtree that holds it; CSS then makes it click-through and hides it.
+  // A carousel's previous/next arrows: a small icon-only button flush with the left or right edge at mid
+  // height. They are Instagram's controls, not an overlay to hide.
+  function isCarouselNav(el, vr, art) {
+    const b = el.closest('button');
+    if (!b || !art || b.closest('.igb-root') || b.querySelector('video') || b.textContent.trim()) return false;
+    const r = b.getBoundingClientRect();
+    if (r.width > 90 || r.height > 110) return false;
+    if (Math.abs(((r.top + r.bottom) / 2 - vr.top) / vr.height - 0.5) > 0.15) return false;
+    return r.left - vr.left < vr.width * 0.15 || vr.right - r.right < vr.width * 0.15;
+  }
+
   function markOverlay(v) {
     const vr = v.getBoundingClientRect();
     if (vr.width < 80 || vr.height < 80) return;
@@ -132,6 +143,7 @@
       for (const e of document.elementsFromPoint(x, y)) {
         if (e === v || e.contains(v)) break;           // reached the video or its ancestors
         if (e.closest('.igb-root, .igb-ov, .igb-lifted-top')) continue;
+        if (isCarouselNav(e, vr, art)) continue;
         // climb to the child of the lowest common ancestor of `e` and the video
         let o = e, depth = 0;
         while (o.parentElement && !o.parentElement.contains(v)) o = o.parentElement;
@@ -194,6 +206,37 @@
       relink(v);
     }
   }
+
+  // Instagram swipes a carousel from a layer over the slide. With native controls that layer is click-through,
+  // so a drag that starts on a video would do nothing: step the slides here, through Instagram's own arrows.
+  const navButtons = (root, vr) => [...root.querySelectorAll('button')].filter(n => isCarouselNav(n, vr, root));
+  let swipe = null, swiped = false;
+  document.addEventListener('pointerdown', e => {
+    swipe = null;
+    const v = e.target;
+    if (e.button !== 0 || !e.isPrimary || !(v instanceof HTMLVideoElement) || !v.dataset.igbNative) return;
+    const root = v.closest('article') || v.closest('[role="dialog"]') || v.closest('main');
+    const vr = v.getBoundingClientRect();
+    if (!root || e.clientY > vr.bottom - 64 || !navButtons(root, vr).length) return;   // not a carousel / the browser's control strip
+    swipe = { v, root, x: e.clientX, y: e.clientY, at: Math.round(vr.left) };
+  }, true);
+  document.addEventListener('pointerup', e => {
+    const s = swipe;
+    swipe = null;
+    if (!s || !s.v.isConnected) return;
+    const dx = e.clientX - s.x, dy = e.clientY - s.y;
+    if (Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+    swiped = true;                                  // the click that follows the release is not a play/pause
+    setTimeout(() => { swiped = false; }, 0);
+    setTimeout(() => {
+      if (!s.v.isConnected) return;
+      const vr = s.v.getBoundingClientRect(), mid = vr.left + vr.width / 2;
+      if (Math.round(vr.left) !== s.at) return;     // Instagram moved the slides already
+      const b = navButtons(s.root, vr).find(n => (dx < 0) === (n.getBoundingClientRect().left > mid));
+      if (b) b.click();
+    }, 80);
+  }, true);
+  document.addEventListener('click', e => { if (swiped) { e.stopPropagation(); e.preventDefault(); } }, true);
 
   // Feed videos are wrapped in a link to the reel, so every click on the controls would open the
   // reel page. Park the href while our controls are on, and keep clicks on the video away from
