@@ -222,6 +222,7 @@
         box.replaceChildren(...list.map(c => h('div', { class: 'pin-lb-comment' },
           h('b', null, '@' + (c.user?.username || 'someone')),
           h('div', { class: 'pin-lb-comment-text' }, String(c.text || '').slice(0, 600)),
+          (im => im ? h('img', { class: 'pin-lb-comment-img' + (im.sticker ? ' st' : ''), src: im.url, alt: im.alt, loading: 'lazy' }) : null)(PIN.commentImage(c)),
           c.is_edited ? h('span', { class: 'pin-lb-edited' }, 'edited') : null)));
       });
     }

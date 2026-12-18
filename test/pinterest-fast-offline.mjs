@@ -139,7 +139,10 @@ async function route(rt) {
     }
     if (name === 'UnifiedCommentsResource/get') {
       if (options.aggregated_pin_id === 'AGG4') return rt.fulfill({ status: 500, contentType: 'application/json', body: '{}' });
-      return rt.fulfill({ status: 200, contentType: 'application/json', body: env([{ text: 'comment on ' + options.aggregated_pin_id, user: { username: 'cmtr', full_name: 'Commenter' } }, { text: 'second one', user: { username: 'zed' } }]) });
+      return rt.fulfill({ status: 200, contentType: 'application/json', body: env([{ text: 'comment on ' + options.aggregated_pin_id, user: { username: 'cmtr', full_name: 'Commenter' } }, { text: 'second one', user: { username: 'zed' } },
+        { text: 'a sticker', user: { username: 'stk' }, media: { sticker: { display_name: 'Tried it', image_url: 'https://i.pinimg.com/180x_png/aa/bb/st.png' } } },
+        { text: 'a photo', user: { username: 'pho' }, media: { photo: { images: { '236x': { url: 'https://i.pinimg.com/236x/aa/ph.jpg' }, '736x': { url: 'https://i.pinimg.com/736x/aa/ph.jpg' } } } } },
+        { text: 'off host', user: { username: 'bad' }, media: { sticker: { image_url: 'https://evil.test/x.png' } } }]) });
     }
     if (name === 'RelatedModulesResource/get' && options.pin_id === '1000005') {
       const bm = (options.bookmarks || [])[0];
@@ -275,6 +278,8 @@ const FAST = { fastUi: true, fastUiTheme: 'black', videoMode: 'volume', videoVol
   r.lb1rel = await until(page, root => { const n = root.querySelectorAll('dialog.lb .rgrid .card').length; return n ? n : null; });
   checks['a card opens the viewer: modal dialog, /pin/<id>/, thumb then 1200x'] = r.lb1?.open && r.lb1.modal && r.lb1.url === '/pin/1000003/' && /1200x\/1000003\.jpg$/.test(r.lb1.src) && r.lb1.title === 'Pin 3';
   checks['the side panel merges PinResource and shows the comments'] = !!r.lb1side;
+  r.cmImgs = await shadow(page, root => [...root.querySelectorAll('dialog.lb .cm img.im')].map(i => i.getAttribute('src') + (i.classList.contains('st') ? ' st' : '')));
+  checks['comments show their pictures: a sticker (small), a photo (the 736x), nothing from another host'] = JSON.stringify(r.cmImgs) === JSON.stringify(['https://i.pinimg.com/180x_png/aa/bb/st.png st', 'https://i.pinimg.com/736x/aa/ph.jpg']);
   checks['related pins: "More like this" with promoted and modules dropped'] = r.lb1rel === 8;
   // zoom
   await page.locator('pin-fast dialog.lb .st-box').click();

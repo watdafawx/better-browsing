@@ -101,7 +101,7 @@
           const arr = Array.isArray(r.data) ? r.data : r.data.results;
           const list = arr.filter(c => c && typeof c === 'object' && typeof c.text === 'string').slice(0, 50).map(c => {
             const u = c.user && typeof c.user === 'object' ? c.user : {};
-            return { text: c.text.slice(0, 1200), name: String(u.full_name || u.username || ''), user: String(u.username || ''), avatar: /^https:\/\//.test(u.image_medium_url || '') ? u.image_medium_url : '' };
+            return { text: c.text.slice(0, 1200), name: String(u.full_name || u.username || ''), user: String(u.username || ''), avatar: /^https:\/\//.test(u.image_medium_url || '') ? u.image_medium_url : '', img: PIN.commentImage(c) };
           });
           return { ok: true, list };
         });
@@ -510,7 +510,8 @@
       if (!r.ok) { cmBox.replaceChildren(h('div', { class: 'note', 'data-cm-err': '' }, "Comments didn't load. ", h('a', { href: '/pin/' + id + '/', 'data-lb-act': 'open' }, 'Open on Pinterest'))); return; }
       if (!r.list.length) { cmBox.replaceChildren(h('div', { class: 'note' }, 'No comments yet.')); return; }
       if (!p.commentCount) ui.cInfo.textContent = num(r.list.length);
-      cmBox.replaceChildren(...r.list.map(c => h('div', { class: 'cm' }, av(c.name, c.avatar), h('div', null, h('b', null, c.name), h('span', { class: 'tx' }, c.text)))));
+      cmBox.replaceChildren(...r.list.map(c => h('div', { class: 'cm' }, av(c.name, c.avatar), h('div', null, h('b', null, c.name), h('span', { class: 'tx' }, c.text),
+        c.img ? h('img', { class: 'im' + (c.img.sticker ? ' st' : ''), src: c.img.url, alt: c.img.alt, loading: 'lazy', decoding: 'async' }) : null))));
     });
   }
 

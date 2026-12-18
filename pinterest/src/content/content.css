@@ -39,6 +39,8 @@
 .pin-lb-comment { font-size: 13px; line-height: 1.45; }
 .pin-lb-comment b { font-weight: 650; }
 .pin-lb-comment-text { color: #d8d8de; white-space: pre-wrap; }
+.pin-lb-comment-img { display: block; max-width: min(100%, 260px); max-height: 240px; border-radius: 10px; margin-top: 6px; }
+.pin-lb-comment-img.st { max-width: 96px; max-height: 96px; border-radius: 0; }
 .pin-lb-edited { color: #7f7f89; font-size: 11px; }
 .pin-lb-comments { display: inline-block; margin-top: 10px; color: #8fc7ff; }
 .pin-lb-muted { color: #8b8b95; font-size: 13px; margin-top: 10px; }

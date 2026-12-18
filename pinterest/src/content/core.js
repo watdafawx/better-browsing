@@ -139,6 +139,25 @@
     return commentCache.get(key);
   };
 
+  // A comment's picture: `media.sticker.image_url` (a sticker; seen live 2026-12-18) or, for an uploaded photo, the
+  // largest of `media.<kind>.images` / `.image_url` / `.url`. Pinterest-hosted https only. null when it has none.
+  PIN.commentImage = c => {
+    const m = c && c.media;
+    if (!m || typeof m !== 'object') return null;
+    const ok = u => typeof u === 'string' && /^https:\/\/([a-z0-9-]+\.)*pinimg\.com\//i.test(u) ? u : '';
+    for (const kind of Object.keys(m)) {
+      const o = m[kind];
+      if (!o || typeof o !== 'object') continue;
+      let url = ok(o.image_url) || ok(o.url);
+      if (!url && o.images && typeof o.images === 'object') {
+        for (const k of ['736x', '474x', 'originals', 'orig', '236x']) if (o.images[k] && ok(o.images[k].url)) { url = o.images[k].url; break; }
+        if (!url) for (const v of Object.values(o.images)) if (v && ok(v.url)) { url = v.url; break; }
+      }
+      if (url) return { url, alt: String(o.display_name || ''), sticker: kind === 'sticker' };
+    }
+    return null;
+  };
+
   // Promoted pins: the card carries the label. The API's `is_promotable` is something else entirely, and the
   // grid card is the only place the marker shows up.
   const AD_LABEL = /(^|[\s·•|])(promoted|sponsored|gesponsert|sponsorisé|patrocinado|sponsorizzato|promosso|anuncio)([\s·•|]|$)/i;
