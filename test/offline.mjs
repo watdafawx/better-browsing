@@ -109,6 +109,10 @@ r.sanitizeSec = await page.evaluate(() => {
     embedJs: RBE.extractMedia({ is_self: false, url: 'https://example.com/v', secure_media_embed: { content: '&lt;iframe src="javascript:alert(1)"&gt;&lt;/iframe&gt;' } }).items.some(i => i.type === 'embed'),
     embedOk: RBE.extractMedia({ is_self: false, url: 'https://www.youtube.com/watch?v=a', secure_media_embed: { content: '&lt;iframe src="https://www.youtube.com/embed/a"&gt;&lt;/iframe&gt;' } }).items[0]?.type,
     frame: !!RBE.safeFrameSrc && RBE.safeFrameSrc('javascript:alert(1)') === '',
+    giphy: s('<a href="https://giphy.com/gifs/6HduXFeAC7aW1n16ci">https://giphy.com/gifs/6HduXFeAC7aW1n16ci</a>'),
+    giphySlug: s('<a href="https://giphy.com/gifs/cat-funny-lol-duM6JZemPlOjUyqmxd">https://giphy.com/gifs/cat-funny-lol-duM6JZemPlOjUyqmxd</a>'),
+    giphyText: s('<a href="https://giphy.com/gifs/6HduXFeAC7aW1n16ci">look at this</a>'),
+    giphyOther: s('<a href="https://giphy.com/search/cats">https://giphy.com/search/cats</a><a href="https://evil.test/gifs/6HduXFeAC7aW1n16ci">https://giphy.com/gifs/6HduXFeAC7aW1n16ci</a>'),
   };
 });
 r.cv = await page.evaluate(() => getComputedStyle(document.querySelector('.rbe-comments > .rbe-c')).contentVisibility);
@@ -833,6 +837,7 @@ const checks = {
   'sanitizer cleans the children of an unwrapped tag (<font><img onerror>)': !/onerror/i.test(r.sanitizeSec.font) && /<img[^>]+i.redd.it/.test(r.sanitizeSec.font) && !/onclick|javascript/i.test(r.sanitizeSec.nested) && /<a /.test(r.sanitizeSec.nested),
   'sanitizer parses link schemes (tab/space/case tricks, vbscript, data, blob dropped; http, mailto, relative kept)': !/href/.test(r.sanitizeSec.tab) && !/href/.test(r.sanitizeSec.vb) && (r.sanitizeSec.ok.match(/href=/g) || []).length === 3 && /href="mailto:a@b.c"/.test(r.sanitizeSec.ok),
   'embed iframe src from API markup must be http(s)': r.sanitizeSec.embedJs === false && r.sanitizeSec.embedOk === 'embed' && r.sanitizeSec.frame,
+  'bare giphy.com page links become their GIF (media.giphy.com/media/<id>/giphy.gif), slug or not; a text link, a search page and another host stay links': /<img[^>]+src="https:\/\/media\.giphy\.com\/media\/6HduXFeAC7aW1n16ci\/giphy\.gif"/.test(r.sanitizeSec.giphy) && /media\/duM6JZemPlOjUyqmxd\/giphy\.gif/.test(r.sanitizeSec.giphySlug) && !/<img/.test(r.sanitizeSec.giphyText) && />look at this</.test(r.sanitizeSec.giphyText) && !/<img/.test(r.sanitizeSec.giphyOther),
   'relative links absolutized': r.sanitize.link === 'https://www.reddit.com/r/test/comments/bbb/x/',
   'load more works': r.afterMore === 63,
   'collapse shows count': r.collapsed === ' (+1)',

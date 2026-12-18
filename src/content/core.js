@@ -114,6 +114,17 @@
     'SPAN', 'DIV', 'IMG', 'FIGURE', 'FIGCAPTION']);
   const DROP = new Set(['SCRIPT', 'STYLE', 'TEMPLATE', 'NOSCRIPT', 'IFRAME', 'OBJECT', 'EMBED', 'TEXTAREA', 'SELECT', 'TITLE']);
   const IMG_HOST = /^https:\/\/(i\.redd\.it|preview\.redd\.it|external-preview\.redd\.it|i\.imgur\.com|media\.giphy\.com|i\.giphy\.com)\//i;
+  // giphy.com/gifs/<slug>-<id> (also /stickers/ and /embed/): the id is the last '-' part of the path's last segment,
+  // and the GIF itself is media.giphy.com/media/<id>/giphy.gif. '' for any other URL.
+  const giphyGif = href => {
+    try {
+      const u = new URL(href);
+      if (!/^(www\.)?giphy\.com$/i.test(u.hostname)) return '';
+      const m = /^\/(?:gifs|stickers|embed)\/([^/]+)\/?$/i.exec(u.pathname);
+      const id = m && m[1].split('-').pop();
+      return id && /^[A-Za-z0-9]{6,}$/.test(id) ? 'https://media.giphy.com/media/' + id + '/giphy.gif' : '';
+    } catch { return ''; }
+  };
   // One inert document reused for every call (no scripts run, no images load) instead of a
   // new DOMParser document per comment.
   const doc = document.implementation.createHTMLDocument('');
@@ -145,9 +156,12 @@
         if (href.startsWith('/')) c.setAttribute('href', 'https://www.reddit.com' + href);
         c.setAttribute('target', '_blank'); c.setAttribute('rel', 'noopener noreferrer');
         // inline media links (comment images/gifs)
-        if (IMG_HOST.test(href) && /\.(jpe?g|png|webp|gif)(\?|$)|preview\.redd\.it|giphy/i.test(href) && !c.querySelector('img')) {
+        let imgSrc = '';
+        if (IMG_HOST.test(href) && /\.(jpe?g|png|webp|gif)(\?|$)|preview\.redd\.it|giphy/i.test(href) && !c.querySelector('img')) imgSrc = href.replace(/&amp;/g, '&');
+        else if (!c.children.length && /^(https?:\/\/)?(www\.)?giphy\.com/i.test(c.textContent.trim())) imgSrc = giphyGif(href);   // a bare giphy.com page link: its GIF
+        if (imgSrc) {
           const img = doc.createElement('img');
-          img.setAttribute('src', href.replace(/&amp;/g, '&'));
+          img.setAttribute('src', imgSrc);
           img.className = 'rbe-inline-img';
           img.setAttribute('loading', 'lazy');
           c.replaceChildren(img);
