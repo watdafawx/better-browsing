@@ -511,6 +511,10 @@
     v.loop = !!s.videoLoop;
     v.dataset.rbeOwn = '1';
     ownControls(v);
+    // Ours can sit in the Fast UI's shadow root, which scan() never enters: register it for pause-on-hide here, and
+    // stop a start (hls.js retry, buffering) while the tab/window is away.
+    known.add(v);
+    v.addEventListener('play', () => { if (away() && !gesture()) v.pause(); });
     const vol = getSessionVol() ?? Math.max(0, Math.min(1, (+s.videoVolume || 0) / 100));
     if (s.videoMode === 'muted') setAudio(v, { muted: true });
     else if (s.videoMode === 'volume' || s.videoMode === 'off') setAudio(v, { muted: vol === 0, volume: vol });

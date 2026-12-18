@@ -212,8 +212,25 @@ const shadow = 'rbe-fast';
   const fit = await page.evaluate(() => { const v = document.querySelector('rbe-fast').shadowRoot.querySelector('.card[data-id="t3_aaa003"] video'); const b = v && v.parentElement;
     return b && { box: b.clientHeight, v: v.getBoundingClientRect().height, rows: getComputedStyle(b).gridTemplateRows }; });
   check('media box: its video is the box\'s height (a definite grid cell), never its own ratio (a portrait video was cropped)', fit && Math.abs(fit.v - fit.box) < 2 && fit.rows === fit.box + 'px', fit);
+  // pause on tab/window switch: our own video sits in the shell's shadow root, where the page scan never looks
+  const CLIP = 'data:video/webm;base64,' + fs.readFileSync(path.resolve('test/fixtures/clip.webm')).toString('base64');
+  const aw = {};
+  const ownPaused = () => page.evaluate(() => document.querySelector('rbe-fast').shadowRoot.querySelector('.card[data-id="t3_aaa003"] video').paused);
+  await page.evaluate(src => { const v = document.querySelector('rbe-fast').shadowRoot.querySelector('.card[data-id="t3_aaa003"] video'); v.muted = true; v.loop = true; v.src = src; return v.play().catch(() => {}); }, CLIP);
+  for (const kind of ['hidden', 'blur']) {
+    await page.evaluate(() => { document.hasFocus = () => true; window.dispatchEvent(new Event('focus'));   // headless Firefox reports no focus
+      return document.querySelector('rbe-fast').shadowRoot.querySelector('.card[data-id="t3_aaa003"] video').play().catch(() => {}); });
+    await page.waitForTimeout(800);
+    aw[kind + 'Started'] = !(await ownPaused());
+    await page.evaluate(kind => { if (kind === 'hidden') { Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }); document.dispatchEvent(new Event('visibilitychange')); } else { document.hasFocus = () => false; window.dispatchEvent(new Event('blur')); } }, kind);
+    await page.waitForTimeout(600);
+    aw[kind + 'Paused'] = await ownPaused();
+    await page.evaluate(kind => { if (kind === 'hidden') { Object.defineProperty(document, 'hidden', { configurable: true, get: () => false }); document.dispatchEvent(new Event('visibilitychange')); } else { document.hasFocus = () => true; window.dispatchEvent(new Event('focus')); } }, kind);
+    await page.waitForTimeout(600);
+  }
+  check('pause on hide: our own Fast UI video pauses when the tab is hidden and when the window loses focus', aw.hiddenStarted && aw.hiddenPaused && aw.blurStarted && aw.blurPaused, aw);
   await page.mouse.click(5, 300);   // the page is now user-activated
-  const rg = await page.evaluate(() => new Promise(res => {
+  const rg =await page.evaluate(() => new Promise(res => {
     addEventListener('message', e => { if (e.data && 'rgEcho' in e.data) res(e.data.rgEcho); });
     const f = document.createElement('iframe'); f.src = 'https://www.redgifs.com/ifr/testgif'; document.body.append(f);
     setTimeout(() => res('no reply'), 4000);
