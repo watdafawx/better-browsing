@@ -196,6 +196,11 @@ try {
     `<!doctype html><html><body><shreddit-feed>${post('yyy001', 'video', {}, mediaBox('1.78', `<shreddit-embed providername="YouTube" html="${esc('<iframe src="https://www.youtube.com/embed/z2xcVTJIdPE?feature=oembed"></iframe>')}"></shreddit-embed>`))}${post('yyy002', 'video', {}, EMBED)}</shreddit-feed></body></html>`);
   check('parse: a YouTube embed (no picture in Reddit\'s markup) gets YouTube\'s own still; a malformed id gets none', ytThumb[0] === 'https://i.ytimg.com/vi/z2xcVTJIdPE/hqdefault.jpg' && !ytThumb[1], ytThumb);
 
+  // a GIF post: the feed's player `src` is a plain MP4, not an HLS playlist (seen 2026-12-19, r/AnimeBooty): hls stays empty
+  const gifV = await E(d => { const r = RBE.fast.parse.html(d, { seen: new Set() }); return r.posts.map(p => p.media && p.media.video); },
+    `<!doctype html><html><body><shreddit-feed>${post('ggg001', 'video', {}, mediaBox('1.78', `<shreddit-player src="https://preview.redd.it/g1.gif?format=mp4&amp;s=ab" poster="https://preview.redd.it/g1.gif?format=png8&amp;s=cd"></shreddit-player>`))}</shreddit-feed></body></html>`);
+  check('parse: a GIF post\'s MP4 player src is the mp4 (flagged gif, no hls) so it plays silent in the card and lightbox', gifV[0] && gifV[0].gif === true && gifV[0].hls === '' && gifV[0].mp4 === 'https://preview.redd.it/g1.gif?format=mp4&s=ab' && gifV[0].poster.includes('png8'), gifV);
+
   const TH = 'https://external-preview.redd.it/abc.jpeg?width=140&height=93&auto=webp&s=0f';
   const linkThumb = await E(d => { const r = RBE.fast.parse.html(d, { seen: new Set() }); return r.posts.map(p => ({ kind: p.kind, thumb: p.media && p.media.thumb })); },
     `<!doctype html><html><body><shreddit-feed>${post('lll001', 'link', { domain: 'example.com', 'content-href': 'https://example.com/a/story' },

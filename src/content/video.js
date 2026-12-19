@@ -508,7 +508,7 @@
   RBE.setupOwnVideo = function (v, { autoplay = true } = {}) {
     const s = RBE.settings;
     v.playsInline = true;
-    v.loop = !!s.videoLoop;
+    v.loop = !!s.videoLoop || !!v.dataset.rbeSilent;   // a GIF always loops
     v.dataset.rbeOwn = '1';
     ownControls(v);
     // Ours can sit in the Fast UI's shadow root, which scan() never enters: register it for pause-on-hide here, and
@@ -600,7 +600,7 @@
       v.addEventListener('error', fallback, { once: true });
       return;
     }
-    if (item.fallback) silentFallback(v);
+    if (item.fallback) { if (item.gif) { v.dataset.rbeSilent = '1'; v.loop = true; } else silentFallback(v); }   // a GIF's MP4 is meant to be silent: no "HLS did not load" toast
     v.src = item.fallback;
   }
   RBE.destroyVideos = root => root.querySelectorAll('video').forEach(v => { v._rbeDead = true; v.pause(); v._rbeHls?.destroy(); v.removeAttribute('src'); v.load(); });

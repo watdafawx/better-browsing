@@ -65,7 +65,10 @@
     const player = scope.querySelector('shreddit-player, shreddit-player-2');
     if (player) {
       const hls = https(attr(player, 'src'));
-      if (hls) m.video = { hls, poster: https(attr(player, 'poster')), mp4: https(attr(player, 'preview')), captions: https(attr(player, 'caption-url')) };
+      // a GIF post's player `src` is a plain MP4 (preview.redd.it/….gif?format=mp4), not an HLS playlist: hls.js would
+      // fail on it ("manifestParsingError") and the card / lightbox would never play. Play it as a silent looping MP4.
+      const gif = /[?&]format=mp4(?:&|$)|\.mp4(?:[?#]|$)/i.test(hls);
+      if (hls) m.video = { hls: gif ? '' : hls, poster: https(attr(player, 'poster')), mp4: gif ? hls : https(attr(player, 'preview')), captions: https(attr(player, 'caption-url')), gif };
     }
     const emb = scope.querySelector('shreddit-embed[html]');
     if (emb) {

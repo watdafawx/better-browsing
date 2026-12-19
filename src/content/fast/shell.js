@@ -585,7 +585,7 @@
     v.dataset.rbeOwn = '1';
     v.addEventListener('playing', () => pauseOurs(v));   // one at a time, whichever started last
     box.replaceChildren(v);
-    RBE.attachRedditVideo(v, { type: 'rvideo', hls: m.hls, fallback: m.mp4 || '', poster: m.poster || '' });
+    RBE.attachRedditVideo(v, { type: 'rvideo', hls: m.hls, fallback: m.mp4 || '', poster: m.poster || '', gif: !!m.gif });
     RBE.setupOwnVideo(v);
   }
 

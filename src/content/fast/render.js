@@ -217,7 +217,7 @@
     const out = [];
     const emb = p.url && RBE.embedFromUrl ? RBE.embedFromUrl(p.url) : null;
     if (emb && want !== 'images') out.push(emb);
-    else if (m.video && want !== 'images') out.push({ type: 'rvideo', hls: m.video.hls, fallback: m.video.mp4 || '', poster: m.video.poster || '' });
+    else if (m.video && want !== 'images') out.push({ type: 'rvideo', hls: m.video.hls, fallback: m.video.mp4 || '', poster: m.video.poster || '', gif: !!m.video.gif });
     else if (m.embed && want !== 'images') out.push({ type: 'embed', src: m.embed.src, site: m.embed.provider || p.domain });
     else for (const it of m.items || []) out.push({ type: 'image', src: fullRes(it.url), thumb: it.preview || it.url, w: it.w, h: it.h });
     if (out.length || want !== 'all') return out;
