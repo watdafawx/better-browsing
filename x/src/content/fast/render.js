@@ -319,12 +319,23 @@
   async function download(btn, id) {
     const t = store.tweet(id), m = videoOf(t);
     if (!m) { fast.toast('No downloadable video in this post'); return; }
-    const url = safe(m.url), name = (t.author.screenName || 'x') + '-' + t.id + '.mp4';
+    const url = safe(m.url), base = (t.author.screenName || 'x') + '-' + t.id;
+    const wantGif = m.type === 'gif' && XBB.settings.downloadGifsAsGif !== false && typeof fast.mp4ToGif === 'function';
     btn.classList.add('busy');
     try {
       const r = await fetch(url, { credentials: 'omit' });
       if (!r.ok) throw new Error(r.status);
-      const a = h('a', { href: URL.createObjectURL(await r.blob()), download: name });
+      let blob = await r.blob(), name = base + '.mp4';
+      if (wantGif) {
+        fast.toast('Converting GIF…');
+        try {
+          blob = await fast.mp4ToGif(blob);
+          name = base + '.gif';
+        } catch (e) {
+          console.warn('[XBB] GIF conversion failed, saving MP4', e);
+        }
+      }
+      const a = h('a', { href: URL.createObjectURL(blob), download: name });
       document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(a.href), 30000);
       fast.toast('Downloaded ' + name);
@@ -344,7 +355,7 @@
       h('span', { class: 'group' },
         s.likeRetweet === false ? null : act('lrt', v.liked && v.retweeted ? 'Undo like and retweet' : 'Like and retweet', undefined, v.liked && v.retweeted),
         act('bm', 'Bookmark', undefined, v.bookmarked),
-        videoOf(t) ? act('dl', 'Download video') : null,
+        videoOf(t) ? act('dl', videoOf(t).type === 'gif' ? 'Download GIF' : 'Download video') : null,
         s.embedLink === false ? null : act('copy', 'Copy link for Discord (shows the tweet and its video in the chat)'),
         s.foxLink === false ? null : act('fox', 'Copy a fix.kyuubi.dev link (our own embed fixer)'),
         act('share', 'Copy link to post')));

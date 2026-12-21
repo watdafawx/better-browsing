@@ -10,6 +10,7 @@ XBB.DEFAULTS = {
   videoPauseOffscreen: true,
   videoPauseOnHide: true,     // pause when the tab is hidden or the window loses focus
   videoLoop: false,
+  downloadGifsAsGif: true,    // convert X's looping MP4 GIFs to real .gif files on download
 
   // Tweets
   quickRetweet: true,         // Retweet / Undo repost skips the menu (Shift+click shows it, e.g. for Quote)
