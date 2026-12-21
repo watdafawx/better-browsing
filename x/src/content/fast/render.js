@@ -356,7 +356,7 @@
       h('span', { class: 'group' },
         s.likeRetweet === false ? null : act('lrt', v.liked && v.retweeted ? 'Undo like and retweet' : 'Like and retweet', undefined, v.liked && v.retweeted),
         act('bm', 'Bookmark', undefined, v.bookmarked),
-        videoOf(t) ? act('dl', videoOf(t).type === 'gif' ? 'Download GIF (Shift+click for options)' : 'Download video (Shift+click for options)') : null,
+        videoOf(t) ? act('dl', videoOf(t).type === 'gif' ? 'Download GIF' : 'Download video') : null,
         s.embedLink === false ? null : act('copy', 'Copy link for Discord (shows the tweet and its video in the chat)'),
         s.foxLink === false ? null : act('fox', 'Copy a fix.kyuubi.dev link (our own embed fixer)'),
         act('share', 'Copy link to post')));
@@ -648,6 +648,49 @@
     root.addEventListener('pointerout', leave);
     root.addEventListener('focusin', enter);
     root.addEventListener('focusout', leave);
+
+    // Download button hover popover (MP4 / GIF options; click keeps the default action)
+    let dlOpen = 0, dlClose = 0, dlBtn = null;
+    const hideDl = () => {
+      if (dlOpen) { clearTimeout(dlOpen); dlOpen = 0; }
+      if (dlClose) { clearTimeout(dlClose); dlClose = 0; }
+      dlBtn = null;
+      if (dmenu && dmenu.hidePopover) try { dmenu.hidePopover(); } catch {}
+    };
+    root._xbbHideDl = hideDl;
+    root.addEventListener('pointerover', e => {
+      const p = e.composedPath ? e.composedPath() : [e.target];
+      const el = p[0] && p[0].nodeType === 1 ? p[0] : e.target;
+      if (dmenu && el && (el === dmenu || dmenu.contains(el))) {
+        if (dlClose) { clearTimeout(dlClose); dlClose = 0; }
+        return;
+      }
+      const b = el && el.closest && el.closest('button[data-act="dl"]');
+      if (!b) return;
+      if (dlClose) { clearTimeout(dlClose); dlClose = 0; }
+      if (b === dlBtn) return;
+      const bar = b.closest('[data-id]');
+      const id = bar && bar.dataset.id;
+      if (!id) return;
+      if (dlOpen) clearTimeout(dlOpen);
+      dlBtn = b;
+      dlOpen = setTimeout(() => {
+        dlOpen = 0;
+        if (dlBtn === b && b.isConnected) dlMenu(b, id, root);
+      }, 180);
+    });
+    root.addEventListener('pointerout', e => {
+      const p = e.composedPath ? e.composedPath() : [e.target];
+      const el = p[0] && p[0].nodeType === 1 ? p[0] : e.target;
+      const inBtn = dlBtn && el && (el === dlBtn || dlBtn.contains(el));
+      const inMenu = dmenu && el && (el === dmenu || dmenu.contains(el));
+      if (!inBtn && !inMenu) return;
+      const rel = e.relatedTarget;
+      if (rel && ((dlBtn && dlBtn.contains(rel)) || (dmenu && dmenu.contains(rel)))) return;
+      if (dlOpen) { clearTimeout(dlOpen); dlOpen = 0; }
+      if (dlClose) clearTimeout(dlClose);
+      dlClose = setTimeout(hideDl, 180);
+    });
     root.addEventListener('click', hide);
     addEventListener('scroll', () => { if (anchor) hide(); }, { passive: true });
   }
@@ -835,7 +878,7 @@
   let dmenu = null, dbtn = null;
   function dlMenu(btn, id, root) {
     if (!dmenu || !dmenu.isConnected) {
-      dmenu = h('div', { class: 'menu', popover: 'auto' },
+      dmenu = h('div', { class: 'menu', popover: 'manual' },
         h('button', { type: 'button', 'data-dlm': 'mp4' }, icon('dl'), h('span', null, 'Download MP4')),
         h('button', { type: 'button', 'data-dlm': 'gif' }, icon('dl'), h('span', null, 'Download GIF')));
       dmenu.addEventListener('click', e => {
@@ -846,15 +889,15 @@
       });
       root.append(dmenu);
     }
-    if (typeof dmenu.showPopover !== 'function') { download(btn, id, 'gif'); return; }
+    if (typeof dmenu.showPopover !== 'function') return;
     const m = videoOf(store.tweet(id));
     dmenu.dataset.id = id;
     dbtn = btn;
     dmenu.querySelector('[data-dlm="gif"] span').textContent = m && m.type === 'gif' ? 'Download GIF' : 'Download as GIF (max 15s)';
     const r = btn.getBoundingClientRect();
     dmenu.style.left = Math.max(8, r.left) + 'px';
-    dmenu.style.top = (r.bottom + 4) + 'px';
-    try { dmenu.showPopover(); } catch { download(btn, id, 'gif'); }
+    dmenu.style.top = (r.bottom + 2) + 'px';
+    try { dmenu.showPopover(); } catch {}
   }
 
   function rtMenu(btn, id, root) {
@@ -1030,7 +1073,7 @@
       else if (k === 'bm') toggle('bm', id);
       else if (k === 'rt') { if (e.shiftKey || XBB.settings.quickRetweet === false) rtMenu(btn, id, ctx.root); else toggle('rt', id); }
       else if (k === 'lrt') likeRetweet(id);
-      else if (k === 'dl') { if (e.shiftKey) dlMenu(btn, id, (ctx && ctx.root) || btn.getRootNode()); else download(btn, id); }
+      else if (k === 'dl') { const r = (ctx && ctx.root) || btn.getRootNode(); if (r && r._xbbHideDl) r._xbbHideDl(); download(btn, id); }
       else if (k === 'menu') postMenu(btn, id, ctx);
       else if (k === 'undo') {
         const t = store.tweet(id), kind = undoKind.get(id);

@@ -80,7 +80,7 @@
       r.act('like', 'Like', (t.stats || {}).likes, v.liked),
       s.likeRetweet === false ? null : r.act('lrt', v.liked && v.retweeted ? 'Undo like and retweet' : 'Like and retweet', undefined, v.liked && v.retweeted),
       r.act('bm', 'Bookmark', undefined, v.bookmarked),
-      r.videoOf(t) ? r.act('dl', r.videoOf(t).type === 'gif' ? 'Download GIF (Shift+click for options)' : 'Download video (Shift+click for options)') : null,
+      r.videoOf(t) ? r.act('dl', r.videoOf(t).type === 'gif' ? 'Download GIF' : 'Download video') : null,
       s.embedLink === false ? null : r.act('copy', 'Copy link for Discord (shows the tweet and its video in the chat)'),
       s.foxLink === false ? null : r.act('fox', 'Copy a fix.kyuubi.dev link (our own embed fixer)'),
       h('button', { class: 'lb-thread', type: 'button', 'data-lb-act': 'thread', title: 'Open the thread' }, r.icon('thread'), h('span', null, 'Open thread')));
