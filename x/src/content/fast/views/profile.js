@@ -134,7 +134,7 @@
     const offTap = XBB.gql.onTap('UserByScreenName', onTap);
     async function request() {
       fast.extraRequests = (fast.extraRequests || 0) + 1;
-      const r = await XBB.gql.call('UserByScreenName', { screen_name: sn, screenName: sn, withGrokTranslatedBio: false });
+      const r = await XBB.gql.userByScreenName(sn);
       if (dead) return;
       if (r.ok) { take(XBB.model.extractUser(r.data), 'call'); return; }
       if (user && user.stale) return;      // keep what we had

@@ -68,7 +68,7 @@
       const tcnt = isObj(u.tweet_counts) ? u.tweet_counts : {};
       const following = rel.following ?? u.is_following ?? l.following;
       const requested = rel.follow_request_sent ?? u.follow_request_sent ?? l.follow_request_sent;
-      const ms = toMs(core.created_at ?? l.created_at);
+      const ms = toMs(core.created_at ?? l.created_at ?? core.created_at_ms);
       const urlEnt = get(l, 'entities', 'url', 'urls', 0);
       return {
         type: 'user',

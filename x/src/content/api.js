@@ -158,6 +158,15 @@
     return out;
   };
 
+  // A profile by handle. X's UserByScreenName is a Relay query now: `withIdentity` gates name, avatar, banner and the
+  // counts (with it false, the reply is just the id, the handle and the bio), and the bridge reuses the variables of X's
+  // own last call, which sends false. So ask for it explicitly; the Relay provider flags are the ones X sends.
+  gql.userByScreenName = (sn, opts) => gql.call('UserByScreenName', {
+    screen_name: sn, screenName: sn, withIdentity: true, withGrokTranslatedBio: false,
+    __relay_internal__pv__xclientsfeaturesappviewerisloggedinrelayprovider: true,
+    __relay_internal__pv__xclientsfeaturesappviewercansendmoneyrelayprovider: false
+  }, opts);
+
   // ---------- X's REST API ----------
   // XBB.gql.rest(path, { method, query, body, form, timeout }): one call to X's own REST API (/i/api/1.1/..., /i/api/2/...)
   // through the page world, with X's session. Never throws; resolves { ok, kind, status, data, error }. There is no

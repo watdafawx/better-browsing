@@ -249,7 +249,7 @@
       const av = u && u.avatar ? h('img', { class: 'hc-av', src: R.safe(XBB.model.avatarSize(u.avatar, 'bigger')), alt: '', decoding: 'async' })
         : h('span', { class: 'hc-av ini' }, ((u && u.name) || sn || '?').slice(0, 1).toUpperCase());
       const hasCounts = u && (u.followers > 0 || u.following > 0 || u.at);
-      hc.replaceChildren(
+      hc.replaceChildren(...[   // replaceChildren(null) would add the text "null": drop the empty ones
         h('div', { class: 'hc-top' },
           h('a', { class: 'hc-avl', href: '/' + sn }, av),
           h('span', { class: 'spacer' }),
@@ -260,13 +260,13 @@
         u && u.bio ? h('div', { class: 'hc-bio', dir: 'auto' }, u.bio) : (loading ? h('div', { class: 'hc-loading' }, 'Loading…') : null),
         hasCounts ? h('div', { class: 'hc-counts' },
           h('span', null, h('b', null, R.fmt(u.following) || '0'), ' Following'),
-          h('span', null, h('b', null, R.fmt(u.followers) || '0'), ' Followers')) : null);
+          h('span', null, h('b', null, R.fmt(u.followers) || '0'), ' Followers')) : null].filter(Boolean));
       if (hcAnchor) hcPlace(hcAnchor);
     }
     async function hcFetch(handle) {
       const key = handle.toLowerCase();
       if (hcPending.has(key)) return hcPending.get(key);
-      const p = XBB.gql.call('UserByScreenName', { screen_name: handle, screenName: handle, withGrokTranslatedBio: false })
+      const p = XBB.gql.userByScreenName(handle)
         .then(r => {
           if (r && r.ok) {
             const u = XBB.model.extractUser(r.data);
