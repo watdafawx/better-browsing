@@ -316,11 +316,12 @@
     }
     return true;
   }
-  async function download(btn, id) {
+  async function download(btn, id, format) {
     const t = store.tweet(id), m = videoOf(t);
     if (!m) { fast.toast('No downloadable video in this post'); return; }
     const url = safe(m.url), base = (t.author.screenName || 'x') + '-' + t.id;
-    const wantGif = m.type === 'gif' && XBB.settings.downloadGifsAsGif !== false && typeof fast.mp4ToGif === 'function';
+    const defaultGif = m.type === 'gif' && XBB.settings.downloadGifsAsGif !== false;
+    const wantGif = (format ? format === 'gif' : defaultGif) && typeof fast.mp4ToGif === 'function';
     btn.classList.add('busy');
     try {
       const r = await fetch(url, { credentials: 'omit' });
@@ -355,7 +356,7 @@
       h('span', { class: 'group' },
         s.likeRetweet === false ? null : act('lrt', v.liked && v.retweeted ? 'Undo like and retweet' : 'Like and retweet', undefined, v.liked && v.retweeted),
         act('bm', 'Bookmark', undefined, v.bookmarked),
-        videoOf(t) ? act('dl', videoOf(t).type === 'gif' ? 'Download GIF' : 'Download video') : null,
+        videoOf(t) ? act('dl', videoOf(t).type === 'gif' ? 'Download GIF (Shift+click for options)' : 'Download video (Shift+click for options)') : null,
         s.embedLink === false ? null : act('copy', 'Copy link for Discord (shows the tweet and its video in the chat)'),
         s.foxLink === false ? null : act('fox', 'Copy a fix.kyuubi.dev link (our own embed fixer)'),
         act('share', 'Copy link to post')));
@@ -831,6 +832,31 @@
 
   // Shift+click on Retweet: a small Repost / Quote menu (Popover API: top layer, light dismiss, Esc)
   let menu = null;
+  let dmenu = null, dbtn = null;
+  function dlMenu(btn, id, root) {
+    if (!dmenu || !dmenu.isConnected) {
+      dmenu = h('div', { class: 'menu', popover: 'auto' },
+        h('button', { type: 'button', 'data-dlm': 'mp4' }, icon('dl'), h('span', null, 'Download MP4')),
+        h('button', { type: 'button', 'data-dlm': 'gif' }, icon('dl'), h('span', null, 'Download GIF')));
+      dmenu.addEventListener('click', e => {
+        const b = e.target.closest('[data-dlm]');
+        if (!b) return;
+        try { dmenu.hidePopover(); } catch {}
+        download(dbtn || b, dmenu.dataset.id, b.dataset.dlm);
+      });
+      root.append(dmenu);
+    }
+    if (typeof dmenu.showPopover !== 'function') { download(btn, id, 'gif'); return; }
+    const m = videoOf(store.tweet(id));
+    dmenu.dataset.id = id;
+    dbtn = btn;
+    dmenu.querySelector('[data-dlm="gif"] span').textContent = m && m.type === 'gif' ? 'Download GIF' : 'Download as GIF (max 15s)';
+    const r = btn.getBoundingClientRect();
+    dmenu.style.left = Math.max(8, r.left) + 'px';
+    dmenu.style.top = (r.bottom + 4) + 'px';
+    try { dmenu.showPopover(); } catch { download(btn, id, 'gif'); }
+  }
+
   function rtMenu(btn, id, root) {
     if (!menu || !menu.isConnected) {
       menu = h('div', { class: 'menu', popover: 'auto' },
@@ -1004,7 +1030,7 @@
       else if (k === 'bm') toggle('bm', id);
       else if (k === 'rt') { if (e.shiftKey || XBB.settings.quickRetweet === false) rtMenu(btn, id, ctx.root); else toggle('rt', id); }
       else if (k === 'lrt') likeRetweet(id);
-      else if (k === 'dl') download(btn, id);
+      else if (k === 'dl') { if (e.shiftKey) dlMenu(btn, id, (ctx && ctx.root) || btn.getRootNode()); else download(btn, id); }
       else if (k === 'menu') postMenu(btn, id, ctx);
       else if (k === 'undo') {
         const t = store.tweet(id), kind = undoKind.get(id);
