@@ -416,18 +416,18 @@ const scrollToTweet = (page, id, block = 'center') => page.evaluate(([id, block]
   check('pagination: near the end the next page loads with the bottom cursor, one at a time', pages[0] === 'BOT1' && pages[1] === 'BOT2' && new Set(pages).size === pages.length && d.view.rows >= 80, { pages, rows: d.view.rows });
   check('stats: the top bar counts our own requests', /extra requests/.test(await page.evaluate(() => document.querySelector('xbb-fast').shadowRoot.querySelector('.stat').textContent)) && d.extraRequests >= 2, d.extraRequests);
 
-  // new posts while scrolled down: the pill
+  // new posts while scrolled down: animated +N chip inside the tab label
   await page.evaluate(() => scrollTo(0, 1600));
   await frames(page);
   srv.fresh = true;
   await page.evaluate(() => xHome('HomeTimeline', window.__xVars));
   await page.waitForTimeout(500);
-  const pill = await page.evaluate(() => { const p = document.querySelector('xbb-fast').shadowRoot.querySelector('[data-pill]'); return { hidden: p.hidden, text: p.textContent, y: scrollY }; });
-  check('new posts: the chip floats over the list and takes no height', await page.evaluate(() => { const s = document.querySelector('xbb-fast').shadowRoot, f = s.querySelector('.col-float'), p = s.querySelector('[data-pill]'); return f.getBoundingClientRect().height === 0 && p.getBoundingClientRect().height > 20; }));
+  const pill = await page.evaluate(() => { const p = document.querySelector('xbb-fast').shadowRoot.querySelector('[data-pill]'); return { hidden: p.hidden, text: p.textContent, y: scrollY, inTab: !!p.closest('[role="tab"]') }; });
+  check('new posts: the +N chip lives inside the active tab label', pill.inTab && await page.evaluate(() => { const s = document.querySelector('xbb-fast').shadowRoot, p = s.querySelector('[data-pill]'); return !s.querySelector('.col-float') && p.getBoundingClientRect().height > 12; }));
   await page.locator('xbb-fast [data-pill]').click();
   const gotNew = await waitTweet(page, '8001', 3000);
   const yTop = await page.evaluate(() => scrollY);
-  check('new posts: a "Show 2 posts" pill while scrolled down; it puts them on top', !pill.hidden && pill.text === 'Show 2 posts' && pill.y > 1000 && gotNew && yTop < 5, { pill, gotNew, yTop });
+  check('new posts: a "+2" chip while scrolled down; clicking it puts them on top', !pill.hidden && pill.text === '+2' && pill.y > 1000 && gotNew && yTop < 5, { pill, gotNew, yTop });
 
   // links to a page Fast UI does not own go to X's own router; Back brings Fast UI where it was
   await page.evaluate(() => scrollTo(0, 400));

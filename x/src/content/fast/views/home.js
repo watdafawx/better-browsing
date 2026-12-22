@@ -48,16 +48,20 @@
 
     // ---------- DOM ----------
     const tabBtns = {};
-    const tabButton = (k, label) => tabBtns[k] = h('button', { type: 'button', role: 'tab', 'data-tab': k, 'aria-selected': String(k === tab) }, label);
+    const tabBadges = {};
+    const lastPending = {};
+    const tabButton = (k, label) => {
+      const badge = TABS[k] ? (tabBadges[k] = h('span', { class: 'tab-badge', hidden: true, 'aria-live': 'polite' })) : null;
+      if (TABS[k]) lastPending[k] = 0;
+      return tabBtns[k] = h('button', { type: 'button', role: 'tab', 'data-tab': k, 'aria-selected': String(k === tab) }, label, badge);
+    };
     const tabs = h('div', { class: 'tabs', role: 'tablist' }, Object.keys(TABS).map(k => tabButton(k, TABS[k].label)));
     tabButton('seen', 'Seen');          // in the bar only while the setting is on
     const clearSeen = h('button', { class: 'new-pill', type: 'button', hidden: true, 'data-seen-clear': '' }, 'Clear seen posts');
-    const pill = h('button', { class: 'new-pill', type: 'button', hidden: true, 'data-pill': '' });
     const bar = h('div', { class: 'bar-view' }, tabs);
-    const float = h('div', { class: 'col-float' }, pill);     // over the posts, takes no height
     const listEl = h('div', { class: 'vlist', role: 'feed', 'aria-busy': 'false' });
     const stateEl = h('div', { class: 'state' });
-    const el = h('div', { class: 'home' }, float, clearSeen, listEl, stateEl);
+    const el = h('div', { class: 'home' }, clearSeen, listEl, stateEl);
     shell.main.replaceChildren(el);
 
     const vl = fast.vlist({
@@ -284,9 +288,26 @@
       const list = lists[tab];
       for (const k in tabBtns) tabBtns[k].setAttribute('aria-selected', String(k === tab));
       clearSeen.hidden = !(tab === 'seen' && list.rows.length);
-      const n = list.pending.length;
-      pill.hidden = !n;
-      if (n) pill.textContent = `Show ${n} post${n === 1 ? '' : 's'}`;
+      for (const k in TABS) {
+        const b = tabBadges[k];
+        const pn = lists[k].pending.length;
+        const prev = lastPending[k] || 0;
+        lastPending[k] = pn;
+        b.hidden = !pn;
+        if (k === tab) b.setAttribute('data-pill', '');
+        else b.removeAttribute('data-pill');
+        if (pn) {
+          b.textContent = `+${pn}`;
+          b.title = `Show ${pn} new post${pn === 1 ? '' : 's'}`;
+          b.setAttribute('aria-label', `${pn} new post${pn === 1 ? '' : 's'}`);
+          if (prev > 0 && pn > prev) { b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop'); }
+        } else {
+          b.textContent = '';
+          b.classList.remove('pop');
+          b.removeAttribute('title');
+          b.removeAttribute('aria-label');
+        }
+      }
       listEl.setAttribute('aria-busy', String(!!list.loading));
       let st = null;
       const retry = () => h('div', null, h('button', { class: 'btn', type: 'button', 'data-retry': '' }, 'Retry'));
@@ -352,9 +373,15 @@
     function click(e) {
       const p = e.composedPath ? e.composedPath() : [e.target];
       const t = p[0] && p[0].nodeType === 1 ? p[0] : e.target;
+      const pb = t.closest('[data-pill]');
+      if (pb) { e.preventDefault(); showPending(); return true; }
       const tb = t.closest('[data-tab]');
-      if (tb) { e.preventDefault(); if (tb.dataset.tab === tab) { top(); } else select(tb.dataset.tab); return true; }
-      if (t.closest('[data-pill]')) { e.preventDefault(); showPending(); return true; }
+      if (tb) {
+        e.preventDefault();
+        if (tb.dataset.tab === tab) { if (lists[tab].pending.length) showPending(); else top(); }
+        else select(tb.dataset.tab);
+        return true;
+      }
       if (t.closest('[data-seen-clear]')) { e.preventDefault(); seen.clear(); lists.seen.rows = []; if (tab === 'seen') { vl.setRows([], lists.seen.heights); scrollTo(0, 0); } sync(); return true; }
       if (t.closest('[data-retry]')) { e.preventDefault(); const l = lists[tab]; l.error = ''; l.dry = 0; request(tab, l.cursors.bottom ? 'bottom' : 'replace'); return true; }
       return false;
