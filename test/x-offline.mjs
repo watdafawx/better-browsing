@@ -202,7 +202,7 @@ const click = async (page, sel) => { const b = await page.locator(sel).boundingB
   await page.waitForTimeout(200);
   check('quoted tweet link is not used for the outer tweet', (await page.evaluate(() => navigator.clipboard.readText())) === 'https://vxtwitter.com/bob/status/222', null);
 
-  // fox button: hovering offers the second action, "Media only" (the same link + .mp4)
+  // fox button: hovering offers the second action, "Media only" (the same link + /m)
   const readClip = () => page.evaluate(() => navigator.clipboard.readText());
   await page.hover('#t1 .xbb-fox');
   await page.getByRole('button', { name: 'Media only' }).click({ timeout: 3000 }).catch(() => {});
@@ -211,7 +211,7 @@ const click = async (page, sel) => { const b = await page.locator(sel).boundingB
   await page.mouse.move(0, 0);
   await page.click('#t1 .xbb-fox');
   await page.waitForTimeout(200);
-  check('fox button: hover > Media only copies the link with .mp4; a click still copies the normal one', media === 'https://fix.kyuubi.dev/alice/status/111.mp4' && (await readClip()) === 'https://fix.kyuubi.dev/alice/status/111', { media, plain: await readClip() });
+  check('fox button: hover > Media only copies the /m link; a click still copies the normal one', media === 'https://fix.kyuubi.dev/alice/status/111/m' && (await readClip()) === 'https://fix.kyuubi.dev/alice/status/111', { media, plain: await readClip() });
   await page.mouse.move(0, 0);
 
   // one-click retweet

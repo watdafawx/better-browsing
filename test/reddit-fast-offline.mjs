@@ -115,6 +115,19 @@ const shadow = 'rbe-fast';
   await ctx.close();
 }
 
+// ---------- the fox button's second action in Fast UI's shadow root ----------
+{
+  const { ctx, page } = await newPage({ fastUi: true });
+  await page.goto('https://www.reddit.com/');
+  const fox = page.locator('rbe-fast .pill.fox').first();
+  await fox.waitFor({ timeout: 10000 });
+  await page.mouse.move(5, 5);
+  await fox.hover();
+  const shown = await page.getByRole('button', { name: 'Media only' }).waitFor({ timeout: 3000 }).then(() => true, () => false);
+  check('fox button: hovering it in Fast UI offers Media only', shown);
+  await ctx.close();
+}
+
 // ---------- hover cards (Reddit's own partials, after 500 ms, mouse only) and Clear recent ----------
 {
   const { ctx, page } = await newPage({ fastUi: true });

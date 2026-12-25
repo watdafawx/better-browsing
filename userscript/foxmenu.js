@@ -1,13 +1,13 @@
 /* Shared by every site with a fox button (userscripts + MV3 extension): hovering it offers a second action,
-   "Media only", which copies the fix.kyuubi.dev link with `.mp4` on the end. The server answers that with the
-   post's picture or video itself (images too, the first one of several), so Discord shows no text or card.
+   "Media only", which copies the fix.kyuubi.dev link with `/m` on the end. The server (X:\Dev\embed-fixer\bare.py)
+   answers that with the post's card without title or text, keeping every picture and video.
    A click on the button still copies the normal link. The second action is the same click with `bbFox.url()`
    adding the suffix, so a site's foxUrl must go through it, before its first await.
    One delegated listener; no DOM and no timers until a fox button is hovered. */
 const bbFox = (() => {
   const BUTTONS = '.rbe-fox-btn, .igb-fox-btn, .xbb-fox, [data-act="fox"]';
-  let media = false, menu = null, btn = null, openT = 0, closeT = 0;
-  const url = link => media ? link.replace(/\/+$/, '') + '.mp4' : link;
+  let media = false, menu = null, btn = null, openT = 0, closeT = 0, under = null;
+  const url = link => media ? link.replace(/\/+$/, '') + '/m' : link;
 
   const hide = () => {
     clearTimeout(openT); clearTimeout(closeT);
@@ -48,9 +48,13 @@ const bbFox = (() => {
   }
   function later() { clearTimeout(closeT); closeT = setTimeout(hide, 200); }
 
-  document.addEventListener('pointerover', e => {
+  // Pointer movement, not pointerover: a move between two elements inside one shadow root (the Fast UIs) is not
+  // dispatched outside it as an "over". Work is done only when the element under the pointer changes.
+  document.addEventListener('pointermove', e => {
     if (e.pointerType === 'touch') return;
     const path = e.composedPath();
+    if (path[0] === under) return;
+    under = path[0];
     let hit = null;
     for (let i = 0; i < path.length && i < 5 && !hit; i++) if (path[i].matches && path[i].matches(BUTTONS)) hit = path[i];
     if (hit) {

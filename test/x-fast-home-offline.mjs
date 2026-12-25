@@ -307,6 +307,12 @@ const scrollToTweet = (page, id, block = 'center') => page.evaluate(([id, block]
     const step = () => { look(); if (n++ > 40 || scrollY + innerHeight >= document.documentElement.scrollHeight - 5) { scrollTo(0, 0); res(seen); return; } scrollBy(0, 400); requestAnimationFrame(() => requestAnimationFrame(step)); };
     step();
   }));
+  await page.evaluate(() => scrollTo(0, 0));
+  await page.waitForTimeout(200);
+  await page.mouse.move(5, 5);   // another spot of the same shadow root: no pointerover reaches the document from here
+  await page.locator('xbb-fast article.tweet .act[data-act="fox"]').first().hover();
+  check('fox button: hovering it in Fast UI offers Media only', await page.getByRole('button', { name: 'Media only' }).waitFor({ timeout: 3000 }).then(() => true, () => false));
+  await page.mouse.move(5, 5);
   const want = ['text', 'mention', 'url', 'long', 'quote', 'quoteLinkDropped', 'thread', 'replyTo', 'sensitive', 'retweet', 'video', 'gif', 'poll', 'link', 'note', 'interstitial', 'quoteTomb', 'initials', 'badge', 'actions', 'htmlSafe'];
   check('cards: every shape renders (text, links, long-form, quote, thread, reply, media, video, GIF, poll, link card, note, interstitial, tombstone)', want.every(k => shapes[k]), want.filter(k => !shapes[k]));
   await frames(page);

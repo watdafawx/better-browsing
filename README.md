@@ -59,7 +59,7 @@ The extension and userscripts are built from the exact same source tree, but use
 | **Zero-JS mode on X & Pinterest Fast UI** | Uses `declarativeNetRequest` to block X's and Pinterest's heavy JS bundles (`abs.twimg.com`, `s.pinimg.com/webapp/`), eliminating background React/Relay main-thread freezes (0 ms scroll jank). | Cannot block page scripts — Fast UI hides X's/Pinterest's native app underneath `display: none`, so the native app still uses CPU/RAM in the background. |
 | **Lazy `hls.js` on Reddit** | Injected on-demand (`scripting.executeScript`) only when a video plays (`reddit/content.js` is ~175 KB). | Inlined into the ~610 KB Reddit userscript bundle. |
 | **Visited (purple) links** | Right-click a link > **Forget this visit**, or clear a whole site from its settings. Asks for history access on first use. | Delete the entry in the browser's history (`Ctrl+H`). |
-| **Fox button: Media only** (hover the button) | Yes | Yes. Copies the link with `.mp4`, so only the picture or video embeds (the first of several). |
+| **Fox button: Media only** (hover the button) | Yes | Yes. Copies the `/m` link: the pictures and videos embed with no title or text. |
 | **Install & updates** | One install for all 4 sites; auto-updates on Firefox. | Separate install per site; auto-updates via Tampermonkey/Violentmonkey. |
 
 | Site | Runs on | Settings | Details |
