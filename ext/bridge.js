@@ -68,14 +68,45 @@
     });
     return [label, hint];
   }
-  // Visited links: the worker opens popup/history.html, which lists what it would delete and asks first
+  // Visited links: first click counts, second deletes (the worker does it, so closing the panel does not stop it).
+  // Only the first use ever opens a tab, for the browser's history permission.
   function historyRow() {
-    const d = document;
-    const btn = Object.assign(d.createElement('button'), { type: 'button', className: 'btn', textContent: 'Clear visited links for this site…' });
-    btn.addEventListener('click', () => send({ type: 'bb-history-open', site: SITE }));
+    const d = document, IDLE = 'Clear visited links for this site…';
+    const btn = Object.assign(d.createElement('button'), { type: 'button', className: 'btn', textContent: IDLE });
     const hint = d.createElement('p');
     hint.className = 'hint';
-    hint.textContent = 'Purple links come from your browser history. To forget one, right-click it and pick "Forget this visit". The button deletes every page of this site from your history, after asking.';
+    hint.textContent = 'Purple links come from your browser history. To forget one, right-click it and pick "Forget this visit". The button deletes every page of this site from your history, and asks first.';
+    const ask = op => send({ type: 'bb-history', op, site: SITE });
+    const pages = n => n + (n === 1 ? ' page' : ' pages');
+    const wait = ms => new Promise(r => setTimeout(r, ms));
+    let armed = false, busy = false;
+    const show = async r => {
+      while (r && r.job && !r.job.over) {
+        btn.textContent = 'Deleting ' + r.job.done + ' / ' + r.job.total + '… (you can close this)';
+        await wait(500);
+        r = await ask('status');
+      }
+      if (!r || !r.ok || (r.job && r.job.error)) btn.textContent = 'Failed: ' + ((r && (r.error || (r.job && r.job.error))) || 'no answer from the extension');
+      else if (r.job) btn.textContent = 'Deleted ' + pages(r.job.total) + ' from history';
+      else if (r.total) { armed = true; btn.textContent = 'Delete ' + pages(r.total) + ' from history (cannot be undone)'; }
+      else btn.textContent = 'No pages of this site in your history';
+    };
+    btn.addEventListener('click', async () => {
+      if (busy) return;
+      busy = true;
+      try {
+        const go = armed;
+        armed = false;
+        let r = await ask(go ? 'clear' : 'check');
+        if (r && r.need) {
+          btn.textContent = 'Waiting for history access…';
+          await ask('grant');
+          for (let i = 0; i < 60 && r && r.need; i++) { await wait(1000); r = await ask('check'); }
+          if (!r || r.need) { btn.textContent = IDLE; return; }
+        }
+        await show(r);
+      } finally { busy = false; }
+    });
     return [btn, hint];
   }
   // everything a settings form gets from the extension (the userscript has none of it)

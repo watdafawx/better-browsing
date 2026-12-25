@@ -151,6 +151,37 @@ try {
   const about = await zstate();
   checks['reddit zero-js: a page Fast UI does not own, loaded blocked, is unblocked and reloaded once into the app'] = about.nav === 'reload' && about.app === 1 && !about.fast && !about.blk;
   await zp.close();
+
+  // clear visited, end to end: a copy of the build with `history` granted (Playwright cannot answer the prompt)
+  await ctx.close(); ctx = null;
+  const HEXT = fs.mkdtempSync(path.join(os.tmpdir(), 'bb-ext-history-'));
+  try {
+    fs.cpSync(EXT, HEXT, { recursive: true });
+    const m = JSON.parse(fs.readFileSync(path.join(HEXT, 'manifest.json'), 'utf8'));
+    m.permissions.push('history'); delete m.optional_permissions;
+    fs.writeFileSync(path.join(HEXT, 'manifest.json'), JSON.stringify(m));
+    ctx = await chromium.launchPersistentContext(path.join(HEXT, '_profile'), { channel: 'chromium', headless: true, args: [`--disable-extensions-except=${HEXT}`, `--load-extension=${HEXT}`] });
+    await ctx.route(/^https?:/, r => r.fulfill({ status: 200, contentType: 'text/html', body: page }));
+    let [hsw] = ctx.serviceWorkers();
+    if (!hsw) hsw = await ctx.waitForEvent('serviceworker', { timeout: 15000 });
+    await hsw.evaluate(async () => { for (const url of ['https://x.com/hashtag/oops', 'https://x.com/a/status/1', 'https://example.com/x.com']) await chrome.history.addUrl({ url }); });
+    const hx = await ctx.newPage();
+    await hx.goto('https://x.com/explore'); await hx.waitForTimeout(500);
+    await hsw.evaluate(async () => { const [tab] = await chrome.tabs.query({ url: 'https://x.com/*' }); await chrome.tabs.sendMessage(tab.id, { type: 'bb-open-settings' }); });
+    const left = () => hsw.evaluate(async () => (await chrome.history.search({ text: '', startTime: 0 })).map(e => e.url).sort());
+    const before = await left();
+    await hx.getByRole('button', { name: /Clear visited links/ }).click();
+    const del = hx.getByRole('button', { name: /^Delete \d+ pages? from history/ });
+    await del.waitFor({ timeout: 5000 });
+    checks['history: the first click only counts'] = (await left()).length === before.length;
+    await del.click();
+    await hx.getByRole('button', { name: /^Deleted \d+/ }).waitFor({ timeout: 5000 });
+    const after = await left();
+    checks["history: the second click deletes this site's pages only, in the same tab"] = after.join() === 'https://example.com/x.com' && !ctx.pages().some(p => p.url().startsWith('chrome-extension'));
+  } finally {
+    await ctx?.close(); ctx = null;
+    fs.rmSync(HEXT, { recursive: true, force: true });
+  }
 } catch (e) {
   console.error(e);
   checks['no exception'] = false;

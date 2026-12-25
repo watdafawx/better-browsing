@@ -232,6 +232,43 @@
   // ---- visited links: purple is the browser's history, so "forgetting" a link deletes it from there ----
   // `history` is optional: asked on the first use, from a click the browser counts (a menu item, history.html).
   const MENU_ID = 'bb-forget';
+  // "Clear visited links for this site" (settings panel). The job lives here, so it goes on with the panel or the
+  // tab closed; every history call keeps the worker awake.
+  const HISTORY_HOSTS = { reddit: ['reddit.com', 'redd.it'], instagram: ['instagram.com'], x: ['x.com', 'twitter.com'], pinterest: ['pinterest.com'] };
+  const jobs = {};
+  async function siteUrls(site) {
+    const hosts = HISTORY_HOSTS[site], urls = new Set();
+    const ours = url => { try { const h = new URL(url).hostname; return hosts.some(d => h === d || h.endsWith('.' + d)); } catch { return false; } };
+    for (const text of hosts) {
+      for (const e of await api.history.search({ text, startTime: 0, maxResults: 1000000 })) if (ours(e.url)) urls.add(e.url);
+    }
+    return [...urls];
+  }
+  async function clearSite(job, urls) {
+    try {
+      for (let i = 0; i < urls.length; i += 50) {
+        await Promise.all(urls.slice(i, i + 50).map(url => api.history.deleteUrl({ url })));
+        job.done = Math.min(i + 50, urls.length);
+      }
+    } catch (e) { job.error = String(e && e.message || e); }
+    job.over = true;
+  }
+  // op: check (what there is to delete, or the running job), grant (open the page that asks), clear, status
+  async function historyOp(op, site, tab) {
+    if (!HISTORY_HOSTS[site]) return { ok: false, error: 'unknown site' };
+    if (op === 'grant') {
+      await api.tabs.create({ url: api.runtime.getURL('popup/history.html'), ...(tab ? { index: tab.index + 1, windowId: tab.windowId, openerTabId: tab.id } : {}) });
+      return { ok: true };
+    }
+    if (!(await api.permissions.contains({ permissions: ['history'] }))) return { ok: true, need: true };
+    const job = jobs[site];
+    if (op === 'status' || (job && !job.over)) return { ok: true, job: job || null };
+    const urls = await siteUrls(site);
+    if (op !== 'clear') return { ok: true, total: urls.length };
+    const next = jobs[site] = { done: 0, total: urls.length, over: false };
+    clearSite(next, urls);
+    return { ok: true, job: next };
+  }
   // an X hashtag has two addresses (/hashtag/tag, /search?q=%23tag&src=...); forgetting one forgets every form
   const tagOf = url => {
     try {
@@ -326,9 +363,8 @@
       case 'bb-push':
         pushPost(msg.body).then(sendResponse, e => sendResponse({ ok: false, error: String(e && e.message || e) }));
         return true;
-      case 'bb-history-open':
-        api.tabs.create({ url: api.runtime.getURL('popup/history.html?site=' + encodeURIComponent(site)), ...(tab ? { index: tab.index + 1, windowId: tab.windowId } : {}) })
-          .then(() => sendResponse({ ok: true }), () => sendResponse({ ok: false }));
+      case 'bb-history':
+        historyOp(msg.op, site, tab).then(sendResponse, e => sendResponse({ ok: false, error: String(e && e.message || e) }));
         return true;
       case 'bb-load-hls':
         if (tabId == null) { sendResponse({ ok: false, error: 'no tab' }); return; }
