@@ -66,7 +66,7 @@
     }
   }, IGB.icon('copy'));
   // the fox button: always fix.kyuubi.dev (the user's own embed fixer, X:\Dev\embed-fixer\API.md)
-  IGB.foxUrl = (code, reel) => `https://fix.kyuubi.dev/${reel ? 'reel' : 'p'}/${code}/`;
+  IGB.foxUrl = (code, reel) => bbFox.url(`https://fix.kyuubi.dev/${reel ? 'reel' : 'p'}/${code}/`);
   const embedButton = (post, fox) => h('button', {
     class: 'igb-tool ' + (fox ? 'igb-fox-btn' : 'igb-embed-btn'), type: 'button',
     title: fox ? 'Copy a fix.kyuubi.dev link (our own embed fixer)' : 'Copy link for Discord (shows the post or video in the chat)', 'aria-label': fox ? 'Copy fix.kyuubi.dev link' : 'Copy link for Discord',

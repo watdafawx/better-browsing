@@ -23,7 +23,7 @@
   // the user picked (Fast UI's copy button uses the same one)
   XBB.embedUrl = (a, id) => id ? `https://${embedHost()}/${String(a).replace(/^@/, '')}/status/${id}` : `https://${embedHost()}${a}`;
   // the fox button: always fix.kyuubi.dev (the user's own embed fixer, X:\Dev\embed-fixer\API.md)
-  XBB.foxUrl = (a, id) => id ? `https://fix.kyuubi.dev/${String(a).replace(/^@/, '')}/status/${id}` : `https://fix.kyuubi.dev${a}`;
+  XBB.foxUrl = (a, id) => bbFox.url(id ? `https://fix.kyuubi.dev/${String(a).replace(/^@/, '')}/status/${id}` : `https://fix.kyuubi.dev${a}`);
 
   // ---------- upload to fix.kyuubi.dev (extension only, with an upload key: XBB.ext.pushAfterCopy) ----------
   // The tweet as this browser sees it: Fast UI's store (X's own GraphQL answer: every MP4) or, on X's page, the
@@ -128,8 +128,10 @@
     return button('xbb-fox', 'fox', 'Copy a fix.kyuubi.dev link (our own embed fixer)', async e => {
       e.preventDefault(); e.stopPropagation();
       const path = tweetPath(article), btn = e.currentTarget;
-      if (!path || !(await copy(XBB.foxUrl(path)))) return;
-      XBB.pushAfterCopy(XBB.foxUrl(path), { article, path });
+      if (!path) return;
+      const url = XBB.foxUrl(path);
+      if (!(await copy(url))) return;
+      XBB.pushAfterCopy(url, { article, path });
       btn.replaceChildren(XBB.icon('check')); btn.classList.add('done');
       setTimeout(() => { btn.replaceChildren(XBB.icon('fox')); btn.classList.remove('done'); }, 1400);
     });

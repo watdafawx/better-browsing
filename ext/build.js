@@ -95,7 +95,7 @@ ${join(mainFiles)}
 })();\n`;
 
   const contentJs = `(() => {
-${join(['userscript/store.js', 'userscript/panel.js', 'userscript/claim.js', 'userscript/volctrl.js', 'ext/prelude.js'])}
+${join(['userscript/store.js', 'userscript/panel.js', 'userscript/claim.js', 'userscript/volctrl.js', 'userscript/foxmenu.js', 'ext/prelude.js'])}
 ${x.skip ? `if (${x.skip}) return;\n` : ''}${claim}
 ${s.themes ? read('userscript/themes.js') : ''}
 const PANEL_HTML = ${JSON.stringify(p.html)};

@@ -14,7 +14,7 @@
   const fix = u => (u || '').replace(/&amp;/g, '&');
   const pathOf = permalink => new URL(permalink, 'https://www.reddit.com').pathname;
 
-  RBE.foxUrl = permalink => `https://${FOX}${pathOf(permalink)}`;
+  RBE.foxUrl = permalink => bbFox.url(`https://${FOX}${pathOf(permalink)}`);
 
   RBE.copyFox = async function (permalink, post) {
     if (!permalink) return;

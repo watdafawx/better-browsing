@@ -202,6 +202,18 @@ const click = async (page, sel) => { const b = await page.locator(sel).boundingB
   await page.waitForTimeout(200);
   check('quoted tweet link is not used for the outer tweet', (await page.evaluate(() => navigator.clipboard.readText())) === 'https://vxtwitter.com/bob/status/222', null);
 
+  // fox button: hovering offers the second action, "Media only" (the same link + .mp4)
+  const readClip = () => page.evaluate(() => navigator.clipboard.readText());
+  await page.hover('#t1 .xbb-fox');
+  await page.getByRole('button', { name: 'Media only' }).click({ timeout: 3000 }).catch(() => {});
+  await page.waitForTimeout(200);
+  const media = await readClip();
+  await page.mouse.move(0, 0);
+  await page.click('#t1 .xbb-fox');
+  await page.waitForTimeout(200);
+  check('fox button: hover > Media only copies the link with .mp4; a click still copies the normal one', media === 'https://fix.kyuubi.dev/alice/status/111.mp4' && (await readClip()) === 'https://fix.kyuubi.dev/alice/status/111', { media, plain: await readClip() });
+  await page.mouse.move(0, 0);
+
   // one-click retweet
   await page.click('#t1 [data-testid=retweet]');
   await page.waitForTimeout(300);
@@ -239,7 +251,7 @@ const click = async (page, sel) => { const b = await page.locator(sel).boundingB
   const eh = await page.evaluate(() => [XBB.mergeSettings({ embedHost: 'fix.kyuubi.dev', embedHostV: 2 }).embedHost, XBB.mergeSettings({ embedHost: 'fxtwitter.com', embedHostV: 2 }).embedHost,
     XBB.mergeSettings({ embedHost: 'fix.kyuubi.dev', embedHostV: 3 }).embedHost, XBB.mergeSettings({}).embedHost, XBB.mergeSettings({}).foxLink]);
   check('settings: a saved fix.kyuubi.dev (it has the fox button now) goes back to vxtwitter.com once; one picked by hand stays; fox button on by default', eh.join() === 'vxtwitter.com,fxtwitter.com,fix.kyuubi.dev,vxtwitter.com,true', eh);
-  check('gear opens the settings panel', panel.inputs === 20 && panel.vol === '40' && panel.host === 'vxtwitter.com', panel);
+  check('gear opens the settings panel', panel.inputs === 21 && panel.vol === '40' && panel.host === 'vxtwitter.com', panel);
   await page.locator('.xbb-settings [data-key="videoLoop"]').click();
   await page.waitForTimeout(300);
   check('clicks inside the panel keep it open and save', await page.evaluate(() => !!document.querySelector('.xbb-settings') && JSON.parse(localStorage.getItem('xbb-userscript-settings')).settings.videoLoop === true), null);
