@@ -108,8 +108,8 @@ RBE.loadSettings().then(s => {
   delete settings.customCss;
   bind(); themes();
 });
-  // extension only: the fix.kyuubi.dev upload key (kept by the extension, never in this page's storage)
-  const pk = root.querySelector('#pushKeyRow');
-  if (pk && RBE.ext && RBE.ext.pushKeyRow) pk.replaceWith(...RBE.ext.pushKeyRow()); else if (pk) pk.remove();
+  // extension only: the fix.kyuubi.dev upload key (kept by the extension, never in this page's storage) and clearing visited links
+  const er = root.querySelector('#extRows');
+  if (er && RBE.ext && RBE.ext.extRows) er.replaceWith(...RBE.ext.extRows()); else if (er) er.remove();
 
 };

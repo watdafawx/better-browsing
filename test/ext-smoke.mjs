@@ -50,6 +50,7 @@ try {
     await p.waitForTimeout(300);
     const opened = await p.evaluate(sel => !!document.querySelector(sel)?.shadowRoot, s.panel);
     checks[`${s.site}: bb-open-settings opens the in-page settings panel`] = !!(reply && reply.ok) && opened;
+    checks[`${s.site}: the settings panel has the clear-visited button`] = await p.evaluate(sel => [...document.querySelector(sel).shadowRoot.querySelectorAll('button')].some(b => b.textContent.startsWith('Clear visited links')), s.panel);
     await p.close();
   }
 
@@ -59,6 +60,14 @@ try {
   await pop.locator('#sites li').nth(3).waitFor({ timeout: 5000 }).catch(() => {});
   checks['popup: hub lists the four sites'] = (await pop.locator('#sites li').count()) === 4;
   await pop.close();
+
+  // visited links: history is optional (not granted on install), and the clear page asks before anything else
+  const mf = await sw.evaluate(() => chrome.runtime.getManifest());
+  checks['history: optional permission, not granted on install'] = mf.optional_permissions?.includes('history') && !mf.permissions.includes('history');
+  const hp = await ctx.newPage();
+  await hp.goto(`chrome-extension://${id}/popup/history.html?site=x`);
+  checks['history: the clear page asks for access and deletes nothing by itself'] = await hp.getByRole('button', { name: 'Allow history access' }).waitFor({ timeout: 5000 }).then(() => true, () => false);
+  await hp.close();
 
   // X: the block toggle (the message X's bridge sends) adds and removes the three DNR rules; Pinterest has two.
   // scope 'global': this page is a tab too, and a plain block=false from a tab only unblocks that tab

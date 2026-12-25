@@ -229,6 +229,41 @@
     } finally { clearTimeout(to); }
   }
 
+  // ---- visited links: purple is the browser's history, so "forgetting" a link deletes it from there ----
+  // `history` is optional: asked on the first use, from a click the browser counts (a menu item, history.html).
+  const MENU_ID = 'bb-forget';
+  // an X hashtag has two addresses (/hashtag/tag, /search?q=%23tag&src=...); forgetting one forgets every form
+  const tagOf = url => {
+    try {
+      const u = new URL(url);
+      if (!/^(x|twitter)\.com$/.test(u.hostname.replace(/^(www|mobile)\./, ''))) return '';
+      const h = /^\/hashtag\/([^/?#]+)\/?$/.exec(u.pathname);
+      if (h) return decodeURIComponent(h[1]).toLowerCase();
+      const q = u.pathname === '/search' ? (u.searchParams.get('q') || '').trim().toLowerCase() : '';
+      return /^#[^\s#]+$/.test(q) ? q.slice(1) : '';
+    } catch { return ''; }
+  };
+  async function forgetLink(url) {
+    await api.history.deleteUrl({ url });
+    const tag = tagOf(url);
+    if (!tag) return;
+    for (const e of await api.history.search({ text: tag, startTime: 0, maxResults: 100000 })) {
+      if (tagOf(e.url) === tag) await api.history.deleteUrl({ url: e.url });
+    }
+  }
+  if (api.contextMenus) {
+    api.contextMenus.onClicked.addListener(info => {
+      if (info.menuItemId !== MENU_ID || !info.linkUrl) return;
+      // no await before request(): it would lose the click
+      api.permissions.request({ permissions: ['history'] })
+        .then(ok => ok && forgetLink(info.linkUrl))
+        .catch(e => devLog('error', ['forget link failed:', String(e)]));
+    });
+    Promise.resolve(api.contextMenus.removeAll()).then(() => api.contextMenus.create({
+      id: MENU_ID, title: 'Forget this visit', contexts: ['link'], documentUrlPatterns: SITES.flatMap(s => s.patterns)
+    })).catch(e => devLog('error', ['context menu failed:', String(e)]));
+  }
+
   api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (!msg || typeof msg !== 'object') return;
     const tab = sender && sender.tab, tabId = tab && tab.id;
@@ -290,6 +325,10 @@
         return true;
       case 'bb-push':
         pushPost(msg.body).then(sendResponse, e => sendResponse({ ok: false, error: String(e && e.message || e) }));
+        return true;
+      case 'bb-history-open':
+        api.tabs.create({ url: api.runtime.getURL('popup/history.html?site=' + encodeURIComponent(site)), ...(tab ? { index: tab.index + 1, windowId: tab.windowId } : {}) })
+          .then(() => sendResponse({ ok: true }), () => sendResponse({ ok: false }));
         return true;
       case 'bb-load-hls':
         if (tabId == null) { sendResponse({ ok: false, error: 'no tab' }); return; }

@@ -26,7 +26,7 @@ IGB.mountSettings = async function (root) {
     if (out) out.textContent = el.value;
     save(el.dataset.key, v);
   });
-  // extension only: the fix.kyuubi.dev upload key (kept by the extension, never in this page's storage)
-  const pk = root.querySelector('#pushKeyRow');
-  if (pk && IGB.ext && IGB.ext.pushKeyRow) pk.replaceWith(...IGB.ext.pushKeyRow()); else if (pk) pk.remove();
+  // extension only: the fix.kyuubi.dev upload key (kept by the extension, never in this page's storage) and clearing visited links
+  const er = root.querySelector('#extRows');
+  if (er && IGB.ext && IGB.ext.extRows) er.replaceWith(...IGB.ext.extRows()); else if (er) er.remove();
 };

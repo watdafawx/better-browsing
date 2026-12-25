@@ -127,6 +127,8 @@ function build() {
   write('background.js', fill(read('ext/background.js'), '').replace(/__BB_SITES__/g, table));
   write('popup/popup.html', read('ext/popup.html'));
   write('popup/popup.css', read('ext/popup.css'));
+  write('popup/history.html', read('ext/history.html'));
+  write('popup/history.js', read('ext/history.js'));
   write('popup/popup.js', fill(read('ext/popup.js'), '').replace(/__BB_SITES__/g, table));
   for (const n of [16, 32, 48, 128]) copy(`ext/icons/icon${n}.png`, `icons/icon${n}.png`);
 
@@ -153,7 +155,8 @@ function build() {
     description: base.description,
     icons: { 16: 'icons/icon16.png', 32: 'icons/icon32.png', 48: 'icons/icon48.png', 128: 'icons/icon128.png' },
     action: { default_title: 'Better Browsing', default_popup: 'popup/popup.html', default_icon: { 16: 'icons/icon16.png', 32: 'icons/icon32.png' } },
-    permissions: ['declarativeNetRequest', 'scripting', 'storage', 'activeTab', 'downloads', ...(DEV ? ['alarms'] : [])],
+    permissions: ['declarativeNetRequest', 'scripting', 'storage', 'activeTab', 'downloads', 'contextMenus', ...(DEV ? ['alarms'] : [])],
+    optional_permissions: ['history'],
     host_permissions,
     // Chrome MV3 rejects `background.scripts`; pass --firefox for a Firefox MV3 manifest
     background: FIREFOX ? { scripts: ['background.js'] } : { service_worker: 'background.js' },

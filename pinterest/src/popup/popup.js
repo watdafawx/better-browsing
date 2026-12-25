@@ -28,4 +28,7 @@ PIN.mountSettings = async function (root) {
     if (out) out.textContent = el.value;
     save(el.dataset.key, v);
   });
+  // extension only: clearing visited links (and the upload key row every site's form shares)
+  const er = root.querySelector('#extRows');
+  if (er && PIN.ext && PIN.ext.extRows) er.replaceWith(...PIN.ext.extRows()); else if (er) er.remove();
 };

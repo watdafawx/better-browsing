@@ -28,7 +28,7 @@ XBB.mountSettings = async function (root) {
     if (out) out.textContent = el.value;
     save(el.dataset.key, v);
   });
-  // extension only: the fix.kyuubi.dev upload key (kept by the extension, never in this page's storage)
-  const pk = root.querySelector('#pushKeyRow');
-  if (pk && XBB.ext && XBB.ext.pushKeyRow) pk.replaceWith(...XBB.ext.pushKeyRow()); else if (pk) pk.remove();
+  // extension only: the fix.kyuubi.dev upload key (kept by the extension, never in this page's storage) and clearing visited links
+  const er = root.querySelector('#extRows');
+  if (er && XBB.ext && XBB.ext.extRows) er.replaceWith(...XBB.ext.extRows()); else if (er) er.remove();
 };

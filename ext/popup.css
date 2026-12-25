@@ -22,3 +22,6 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .io { display: flex; align-items: center; gap: 6px; padding: 8px 10px 2px; }
 .iomsg { font-size: 11px; color: var(--weak); margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 footer { padding: 8px 14px 12px; color: var(--weak); font-size: 11.5px; }
+/* history.html: the same look, as a page of its own */
+body.page { width: min(420px, 100%); margin: 40px auto; }
+body.page #msg { padding: 0 15px; }

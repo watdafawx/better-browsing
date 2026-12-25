@@ -68,7 +68,20 @@
     });
     return [label, hint];
   }
-  Object.assign(NS.ext, { pushAfterCopy, pushKeyRow, PUSH_HOST });
+  // Visited links: the worker opens popup/history.html, which lists what it would delete and asks first
+  function historyRow() {
+    const d = document;
+    const btn = Object.assign(d.createElement('button'), { type: 'button', className: 'btn', textContent: 'Clear visited links for this site…' });
+    btn.addEventListener('click', () => send({ type: 'bb-history-open', site: SITE }));
+    const hint = d.createElement('p');
+    hint.className = 'hint';
+    hint.textContent = 'Purple links come from your browser history. To forget one, right-click it and pick "Forget this visit". The button deletes every page of this site from your history, after asking.';
+    return [btn, hint];
+  }
+  // everything a settings form gets from the extension (the userscript has none of it)
+  // (Pinterest has no fox button, so no upload key)
+  const extRows = () => [...(SITE === 'pinterest' ? [] : pushKeyRow()), ...historyRow()];
+  Object.assign(NS.ext, { pushAfterCopy, extRows, PUSH_HOST });
 
   // Reddit's panel is RBE.openSettingsInPage, the other sites' <ns>.openSettings (both are set after this runs)
   const openSettings = () => { const f = NS.openSettings || NS.openSettingsInPage; if (typeof f !== 'function') return false; f(); return true; };
