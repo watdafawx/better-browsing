@@ -1,13 +1,16 @@
-/* Shared by every site with a fox button (userscripts + MV3 extension): hovering it offers a second action,
+/* Shared by every site with a fox button (userscripts + MV3 extension): hovering it offers two more actions:
    "Media only", which copies the fix.kyuubi.dev link with `/m` on the end. The server (X:\Dev\embed-fixer\bare.py)
    answers that with the post's card without title or text, keeping every picture and video.
-   A click on the button still copies the normal link. The second action is the same click with `bbFox.url()`
+   "No embed", which adds `/f`: the server (push.ts) answers with the first picture or video file itself, so
+   Discord shows it like a sent file, with no card.
+   A click on the button still copies the normal link. The others are the same click with `bbFox.url()`
    adding the suffix, so a site's foxUrl must go through it, before its first await.
    One delegated listener; no DOM and no timers until a fox button is hovered. */
 const bbFox = (() => {
   const BUTTONS = '.rbe-fox-btn, .igb-fox-btn, .xbb-fox, [data-act="fox"]';
-  let media = false, menu = null, btn = null, openT = 0, closeT = 0, under = null;
-  const url = link => media ? link.replace(/\/+$/, '') + '/m' : link;
+  let suffix = '', menu = null, btn = null, openT = 0, closeT = 0, under = null;
+  const url = link => suffix ? link.replace(/\/+$/, '') + suffix : link;
+  const as = s => b => { suffix = s; try { b.click(); } finally { suffix = ''; } };
 
   const hide = () => {
     clearTimeout(openT); clearTimeout(closeT);
@@ -33,7 +36,8 @@ const bbFox = (() => {
       'border:1px solid #38444d;border-radius:10px;box-shadow:0 6px 24px rgba(0,0,0,.45);font:600 13px/1.3 system-ui,sans-serif;z-index:2147483647';
     menu.append(
       item('Copy link', b => b.click()),
-      item('Media only', b => { media = true; try { b.click(); } finally { media = false; } }));
+      item('Media only', as('/m')),
+      item('No embed', as('/f')));
     // its clicks are its own: a lightbox or card under it must not take them as theirs
     for (const t of ['click', 'pointerdown', 'pointerup', 'mousedown', 'mouseup']) menu.addEventListener(t, e => e.stopPropagation());
     menu.addEventListener('pointerenter', () => clearTimeout(closeT));

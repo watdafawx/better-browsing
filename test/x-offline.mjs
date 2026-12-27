@@ -213,6 +213,11 @@ const click = async (page, sel) => { const b = await page.locator(sel).boundingB
   await page.waitForTimeout(200);
   check('fox button: hover > Media only copies the /m link; a click still copies the normal one', media === 'https://fix.kyuubi.dev/alice/status/111/m' && (await readClip()) === 'https://fix.kyuubi.dev/alice/status/111', { media, plain: await readClip() });
   await page.mouse.move(0, 0);
+  await page.hover('#t1 .xbb-fox');
+  await page.getByRole('button', { name: 'No embed' }).click({ timeout: 3000 }).catch(() => {});
+  await page.waitForTimeout(200);
+  check('fox button: hover > No embed copies the /f link', (await readClip()) === 'https://fix.kyuubi.dev/alice/status/111/f', await readClip());
+  await page.mouse.move(0, 0);
 
   // one-click retweet
   await page.click('#t1 [data-testid=retweet]');
