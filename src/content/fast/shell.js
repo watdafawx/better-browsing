@@ -410,6 +410,19 @@
     if (node && p) { unwatchAuto(node); RBE.destroyVideos(node); node.replaceChildren(R().card(p, ctx())); if (id === sel) node.firstChild.classList.add('sel'); watchAuto(node, p); }
   }
 
+  // A thread was loaded (viewer, lightbox panel, hover prefetch): image and link posts get their body, which the
+  // feed's markup leaves out. Added to the card in place, so a video playing in it keeps playing.
+  RBE.onThread = post => {
+    const p = mounted && postOf(post.name);
+    const body = (post.crosspost_parent_list?.[0] || post).selftext_html;
+    if (!p || p.text || !body) return;
+    p.text = body;
+    const card = list && list.nodes().find(n => n._key === p.id)?.firstChild;
+    if (!card || state.hidden.has(p.id)) return;
+    const el = R().textEl(p, card.querySelector(':scope > .media'));
+    if (el) card.insertBefore(el, card.querySelector(':scope > .linkcard, :scope > .act'));
+  };
+
   // ---------- autoplay: a video / GIF (Reddit-hosted, or a RedGIFs player) starts once it is mostly on screen ----------
   // One at a time: a dwell skips cards scrolled past; video.js pauses ours as they leave (videoPauseOffscreen); a
   // RedGIFs frame that leaves goes back to its poster so frames never pile up in the overscan.

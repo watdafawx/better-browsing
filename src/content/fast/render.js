@@ -179,6 +179,14 @@
         h('a', { class: 'pill', href: c.permalink, 'data-act': 'context', title: 'This comment in its thread' }, 'Context')));
   }
 
+  // the post's body under its title and media (a clamped preview only without media, unless fastFullText)
+  function textEl(p, big) {
+    if (!p.text || (big && !fullText())) return null;
+    const el = h('div', { class: 'tx' + (fullText() ? ' full' : '') });
+    el.innerHTML = RBE.sanitize(p.text);
+    return el;
+  }
+
   function card(p, ctx) {
     if (p.kind === 'comment') return commentCard(p, ctx);
     if (ctx.state.hidden.has(p.id)) {
@@ -196,11 +204,7 @@
       p.nsfw ? h('span', { class: 'tag nsfw' }, 'NSFW') : null,
       p.spoiler ? h('span', { class: 'tag spoil' }, 'Spoiler') : null);
     const big = media(p, ctx);
-    let text = null;
-    if (p.text && (!big || fullText())) {
-      text = h('div', { class: 'tx' + (fullText() ? ' full' : '') });
-      text.innerHTML = RBE.sanitize(p.text);
-    }
+    const text = textEl(p, big);
     return h('article', { class: 'card' + (ctx.state.seen.has(p.id) ? ' seen' : ''), 'data-id': p.id },
       head,
       h('a', { class: 'ti', href: p.permalink, 'data-act': 'open', dir: 'auto' }, p.title),
@@ -233,5 +237,5 @@
       over_18: p.nsfw, spoiler: p.spoiler, selftext_html: p.text || '', url: p.url, domain: p.domain };
   }
 
-  fast.render = { card, actions, mediaH, estimate, icon, ago, lbItems, lbData, subPath, userPath, embedOf };
+  fast.render = { card, textEl, actions, mediaH, estimate, icon, ago, lbItems, lbData, subPath, userPath, embedOf };
 })();

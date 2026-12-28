@@ -76,6 +76,8 @@ async function serve(route) {
   if (u.pathname === '/search/' && u.searchParams.get('q') === 'deck') return html(u.searchParams.get('sort') === 'new' ? SEARCH_NEW_DOC : SEARCH_DOC);
   if (u.pathname === THREAD_PATH) return html(THREAD_DOC);
   if (u.pathname === THREAD_PATH.replace(/\/$/, '') + '.json' || u.pathname === NOTE_PATH.replace(/\/$/, '') + '.json') return route.fulfill({ status: 200, contentType: 'application/json', body: THREAD_JSON });
+  // an image post with a body: only its thread has it (the feed markup doesn't)
+  if (u.pathname === '/r/testsub/comments/aaa001/a_title.json') { const j = JSON.parse(THREAD_JSON); Object.assign(j[0].data.children[0].data, { id: 'aaa001', name: 't3_aaa001', selftext_html: '<div class="md"><p>Image body</p></div>' }); return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(j) }); }
   return html('not found', 404);
 }
 
@@ -407,6 +409,9 @@ try {
   await card('aaa001').locator('.ti').click();
   await page.waitForFunction(() => document.documentElement.hasAttribute('data-rbe-lb'), null, { timeout: 5000 }).catch(() => {});
   const lbOpen = await E(() => document.documentElement.hasAttribute('data-rbe-lb'));
+  await page.waitForFunction(() => document.querySelector('.rbe-lb-side .rbe-lb-body'), null, { timeout: 5000 }).catch(() => {});
+  const lateBody = await E(() => ({ side: document.querySelector('.rbe-lb-side .rbe-lb-body')?.textContent, card: document.querySelector('rbe-fast').shadowRoot.querySelector('.card[data-id="t3_aaa001"] .tx')?.textContent }));
+  check('image post with a body: the lightbox panel and the card get it from the thread', /Image body/.test(lateBody.side) && /Image body/.test(lateBody.card), lateBody);
   await page.keyboard.press('ArrowRight');
   await page.waitForTimeout(300);
   await page.keyboard.press('ArrowRight');

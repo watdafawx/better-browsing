@@ -353,7 +353,14 @@
         d.score != null ? h('div', { class: 'rbe-lb-stats' }, `▲ ${RBE.num(d.score)}  ·  💬 ${RBE.num(d.num_comments)}`) : null,
         commentBox].filter(Boolean));
       this.side.scrollTop = 0;
-      if (commentBox) RBE.renderCommentsInto(commentBox, permalink);
+      // Fast UI's items come from the feed markup, which has no body for image / link posts: the thread has it
+      if (commentBox) RBE.renderCommentsInto(commentBox, permalink).then(post => {
+        if (!post || body || item.type === 'text' || this.sidePost !== permalink) return;
+        const late = bodyHtml({ data: post });
+        if (!late) return;
+        e.data = Object.assign(e.data || {}, { selftext_html: (post.crosspost_parent_list?.[0] || post).selftext_html });
+        (this.side.querySelector('.rbe-lb-stats') || commentBox).before(h('div', { class: 'md rbe-lb-body', dir: 'auto', html: late }));
+      });
     }
     // Text areas scroll natively until they hit an end; then the wheel steps posts
     scrollsNatively(e) {

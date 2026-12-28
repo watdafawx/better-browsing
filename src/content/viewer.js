@@ -21,6 +21,7 @@
     const p = RBE.getJSON(url, { retries: 2 }).then(j => {
       const post = j[0].data.children[0].data;
       RBE.cachePost(post);
+      RBE.onThread?.(post);   // Fast UI: a feed's markup has no body for image / link posts
       return { post, comments: j[1].data.children };
     });
     threads.set(url, { at: Date.now(), p });
