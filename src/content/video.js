@@ -8,6 +8,12 @@
   }, true));
   const gesture = () => Date.now() - lastGesture < 1200;
 
+  bbZone.use(() => (RBE.settings.videoPauseOffscreen ? RBE.settings.videoZone : null), async zone => {
+    const cur = (await RBE.api.storage.sync.get('settings')).settings || {};
+    await RBE.api.storage.sync.set({ settings: Object.assign(cur, { videoZone: zone, videoPauseOffscreen: true }) });
+  });
+  RBE.onSettings(() => bbZone.refresh());
+
   // Tab hidden or window unfocused: pause everything that plays, stop starts meanwhile, resume on return
   const known = new Set();         // every <video> guard() has seen, including those inside players' shadow roots
   const awayPaused = new Set();    // videos pauseAway() paused, to resume when the tab/window is active again
@@ -75,10 +81,12 @@
   };
   const outside = v => {
     if (!v.isConnected) return false;
+    if (bbZone.active() && !bbZone.exempt(v)) return bbZone.test(v) === false;
     const r = rectOf(v);
     if (!r) return false;
     return r.bottom <= 0 || r.top >= innerHeight || r.right <= 0 || r.left >= innerWidth;
   };
+  const outsideScreen = v => { const r = rectOf(v); return !r || r.bottom <= 0 || r.top >= innerHeight; };
   const outOfView = v => v._rbeInView === false || (v._rbeInView === undefined && outside(v));
   const visibilityInfo = el => {
     if (!el || !el.isConnected) return { inView: false, eligible: false, ratio: 0, visH: 0, dist: Infinity, w: 0, h: 0 };
@@ -89,6 +97,10 @@
     const visH = Math.max(0, Math.min(vh, r.bottom) - Math.max(0, r.top));
     const ratio = (r.height > 0 && visW > 0) ? visH / r.height : 0;
     const dist = Math.abs((r.top + r.bottom) / 2 - vh / 2);
+    if (bbZone.active()) {
+      const z = !!bbZone.test(el);
+      return { inView: z, eligible: z, ratio: z ? 1 : 0, visH, dist: Math.abs((r.top + r.bottom) / 2 - bbZone.mid()), w: r.width, h: r.height };
+    }
     const inView = visH > 0 && visW > 0;
     // Require >= 35% of the player in view (or >= 45% of viewport height for tall embeds) to be the active media
     const eligible = visW > 0 && (ratio >= 0.35 || visH >= vh * 0.45);
@@ -96,7 +108,7 @@
   };
 
   const seen = new WeakSet();
-  const io = new IntersectionObserver(entries => {
+  const io = bbZone.observer(entries => {
     const s = RBE.settings;
     let feedChanged = false;
     for (const e of entries) {
@@ -114,7 +126,7 @@
         // Playing as it leaves counts as playing even when we missed its 'playing' (an autoplay attribute that
         // fired before our scan found the player): the page meant it to play, so it comes back on entry.
         if (!v.paused && !v.dataset.rbeUserPaused) v._rbePlaying = true;
-        if (s.videoPauseOffscreen && !v.paused) v.pause();
+        if (s.videoPauseOffscreen && !v.paused) { v.dataset.rbeOffPaused = '1'; v.pause(); }
         // The site usually pauses feed videos itself as they leave. Remember that it was playing, so it can
         // come back when it returns — unless the user paused it on purpose.
         if (s.videoPauseOffscreen && v._rbePlaying && !v.dataset.rbeUserPaused) v.dataset.rbePausedOffscreen = '1';
@@ -198,10 +210,11 @@
     if (lastSettingVol !== null && s.videoVolume !== lastSettingVol) delete document.documentElement.dataset.bbSessionVol;
     lastSettingVol = s.videoVolume;
     // `off`: videoPauseOffscreen, for main-world.js's hold on play() calls made out of view
-    document.documentElement.dataset.rbeVideo = JSON.stringify({ mode: s.videoMode, volume: +s.videoVolume || 0, off: !!s.videoPauseOffscreen, loop: !!s.videoLoop });
+    document.documentElement.dataset.rbeVideo = JSON.stringify({ mode: s.videoMode, volume: +s.videoVolume || 0, off: !!s.videoPauseOffscreen, loop: !!s.videoLoop, zone: bbZone.zone() });
     for (const v of known) if (v.isConnected) syncLoop(v);
   }
   RBE.onSettings(publish);
+  bbZone.onChange(() => { publish(RBE.settings); scheduleFocus(); });
 
   RBE.onDomChange(() => scan(document), 300);
   // safety net for players that swap videos inside shadow roots (no light-DOM mutation); skip in background tabs
@@ -350,12 +363,13 @@
       candidates.push({ el: f, kind: 'frame', info: visibilityInfo(f) });
     }
 
-    if (userFocusEl && (!userFocusEl.isConnected || !visibilityInfo(userFocusEl).eligible)) userFocusEl = null;
+    // with a zone set, a video you clicked outside it stays yours while it is on screen
+    if (userFocusEl && (!userFocusEl.isConnected || !(bbZone.active() ? outsideScreen(userFocusEl) === false : visibilityInfo(userFocusEl).eligible))) userFocusEl = null;
 
     let winner = null, bestScore = -Infinity;
     for (const c of candidates) {
-      if (!c.info.eligible) continue;
       if (c.el === userFocusEl) { winner = c.el; break; }
+      if (!c.info.eligible) continue;
       const score = Math.min(1, c.info.ratio) * 1000 - c.info.dist + (c.el === activeFeedEl && c.info.ratio >= 0.45 ? 80 : 0);
       if (score > bestScore) { bestScore = score; winner = c.el; }
     }

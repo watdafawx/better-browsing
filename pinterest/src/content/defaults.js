@@ -9,6 +9,7 @@ PIN.DEFAULTS = {
   nativeControls: true,       // browser controls on pin videos
   videoLoop: true,
   videoPauseOffscreen: true,
+  videoZone: null,            // {top, bottom}: percent of the screen where videos count as out of view (userscript/zone.js)
   videoPauseOnHide: true,     // pause when the tab is hidden or the window loses focus
 
   // Lightbox

@@ -8,6 +8,7 @@ XBB.DEFAULTS = {
   nativeControls: true,       // browser controls on every tweet video; hides X's own overlay
   videoOneAtATime: true,      // only one video plays: the one you started, else the one most in view
   videoPauseOffscreen: true,
+  videoZone: null,            // {top, bottom}: percent of the screen where videos count as out of view (userscript/zone.js)
   videoPauseOnHide: true,     // pause when the tab is hidden or the window loses focus
   videoLoop: false,
   downloadGifsAsGif: true,    // convert X's looping MP4 GIFs to real .gif files on download

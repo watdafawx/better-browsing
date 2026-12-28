@@ -229,6 +229,8 @@
     if (!el.isConnected) return false;
     const r = rectOf(el);
     if (!r) return false;          // nothing laid out at all: unknown, leave it to the page
+    const z = cfg().zone;          // a pause zone (userscript/zone.js): out of view = its middle is past the lines
+    if (z) { const c = (r.top + r.bottom) / 2; return c < innerHeight * z.top / 100 || c > innerHeight * (1 - z.bottom / 100) || r.right <= 0 || r.left >= innerWidth; }
     return r.bottom <= 0 || r.top >= innerHeight || r.right <= 0 || r.left >= innerWidth;
   };
   const held = new Set();          // page videos whose play() waits for them to come into view
@@ -248,9 +250,24 @@
       } else if (closed.has(v) && off && !v.paused) { v.pause(); resume.add(v); }
     }
   }, { threshold: 0.15 });
+  // The observers only fire at the screen's edges: with a zone set, scrolling is checked against it
+  const closedList = new Set();
+  let zoneFrame = 0;
+  function zoneCheck() {
+    zoneFrame = 0;
+    if (!cfg().zone) return;
+    for (const v of [...held]) if (v.isConnected && !outside(v) && v.dataset.rbeYield !== '1') { held.delete(v); v.play().catch(() => {}); }
+    for (const v of closedList) {
+      if (!v.isConnected) { closedList.delete(v); continue; }
+      if (outside(v)) { if (cfg().off && !v.paused) { v.pause(); resume.add(v); } }
+      else if (resume.has(v) && v.paused) { resume.delete(v); v.play().catch(() => {}); }
+    }
+  }
+  addEventListener('scroll', () => { if (!zoneFrame && cfg().zone) zoneFrame = requestAnimationFrame(zoneCheck); }, { passive: true, capture: true });
   function trackClosed(v) {
     if (closed.has(v)) return;
     closed.add(v);
+    closedList.add(v);
     viewIO.observe(v);
     v.addEventListener('pause', () => { if (userOn(v)) resume.delete(v); });   // the user's pause stays
     v.addEventListener('play', () => guardStart(v));

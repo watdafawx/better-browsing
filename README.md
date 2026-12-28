@@ -100,7 +100,7 @@ Settings live in each site's `localStorage`, so switching between the extension 
 |---|---|
 | **No page switching** | Open posts with comments in a **side panel**, **modal**, or **inline** in the feed. Vote, save, reply (Markdown), and edit or delete your comments right there. Threads collapse, "load more" works, comment sort switches live, and hovering a post prefetches its comments. |
 | **Image viewer** | Softened dark fullscreen lightbox (`#14161c` / `#1a1d26`). Wheel steps through galleries and into next posts, click to zoom, drag to pan, `Ctrl`+wheel zoom, optional vertical strip mode, side text/comments panel, and filmstrip. |
-| **Video** | Autoplay with sound at your volume, muted, or click-to-play; offscreen pause/resume; pauses when tab hides; lazy `hls.js` with audio + Reddit embed fallback (`⧉`). |
+| **Video** | Autoplay with sound at your volume, muted, or click-to-play; offscreen pause/resume, with an adjustable pause zone on all four sites (settings → Video → drag the lines on the page); pauses when tab hides; lazy `hls.js` with audio + Reddit embed fallback (`⧉`). |
 | **Spoilers & NSFW** | Auto-reveal spoilers (`Alt+S`), reveal-all button, and NSFW show/blur/hide (`Alt+N`). |
 | **Looks & Quick bar** | 9 themes + custom accent, layout presets (cards, compact, wide feed, hide sidebars/ads), custom CSS, export/import settings, floating quick bar, and Discord embed link copy (`redditez.com` by default, or `vxreddit.com` / `fix.kyuubi.dev`), and a 🦊 button for our own `fix.kyuubi.dev` (extension: uploads the post with an upload key). |
 

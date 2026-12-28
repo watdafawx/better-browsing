@@ -286,11 +286,37 @@
   const io = new IntersectionObserver(entries => {
     for (const e of entries) {
       const v = e.target;
-      v._igbInView = e.isIntersecting;
+      if (!bbZone.active()) v._igbInView = e.isIntersecting;
       if (e.isIntersecting) { visible.add(v); prep(v); }
       else {
         visible.delete(v);
-        if (IGB.settings.videoPauseOffscreen && !v.paused && !ours(v) && !isTile(v)) v.pause();
+        if (!bbZone.active() && IGB.settings.videoPauseOffscreen && !v.paused && !ours(v) && !isTile(v)) v.pause();
+      }
+    }
+  }, { threshold: 0.15 });
+
+  // With a pause zone set, it (not the screen) decides; Instagram only starts what it picked itself, so a video
+  // coming into the zone is started here (not one you paused yourself)
+  bbZone.use(() => (IGB.settings.videoPauseOffscreen ? IGB.settings.videoZone : null), async zone => {
+    const cur = (await IGB.api.storage.sync.get('settings')).settings || {};
+    await IGB.api.storage.sync.set({ settings: Object.assign(cur, { videoZone: zone, videoPauseOffscreen: true }) });
+  });
+  IGB.onSettings(() => bbZone.refresh());
+  // your own pause: right after a click or key on that video
+  let touched = null, touchedAt = 0;
+  ['pointerdown', 'keydown'].forEach(t => addEventListener(t, e => { touched = e.target; touchedAt = Date.now(); }, true));
+  document.addEventListener('pause', e => { if (e.target === touched && Date.now() - touchedAt < 1200) e.target.dataset.igbUserPaused = '1'; }, true);
+  document.addEventListener('playing', e => { delete e.target.dataset.igbUserPaused; }, true);
+  const zoneIO = bbZone.observer(entries => {
+    if (!bbZone.active()) return;
+    for (const e of entries) {
+      const v = e.target;
+      if (ours(v) || isTile(v)) continue;
+      v._igbInView = e.isIntersecting;
+      if (!e.isIntersecting) {
+        if (!v.paused && document.pictureInPictureElement !== v) v.pause();
+      } else if (v.paused && !v.dataset.igbUserPaused && IGB.settings.videoMode !== 'off' && !away()) {
+        v.play().catch(() => {});
       }
     }
   }, { threshold: 0.15 });
@@ -300,7 +326,7 @@
   function scan() {
     const curAuto = !!autoScroll();
     if (curAuto !== lastAuto) { lastAuto = curAuto; publish(); }
-    document.querySelectorAll('video').forEach(v => { if (!seen.has(v)) { seen.add(v); io.observe(v); syncLoop(v); } });
+    document.querySelectorAll('video').forEach(v => { if (!seen.has(v)) { seen.add(v); io.observe(v); zoneIO.observe(v); syncLoop(v); } });
     for (const v of visible) v.isConnected ? prep(v) : visible.delete(v);
   }
   IGB.onDomChange(scan, 300);

@@ -43,6 +43,7 @@ const both = (name, file, extra = {}) => [
 ];
 const all = [
   job('headers', 'test/headers.mjs'),
+  ...both('video pause zone', 'test/zone.mjs'),
   ...both('double install', 'test/double-install.mjs'),
   job('X, Chromium, combined script', 'test/x-offline.mjs', { US_FILE: 'dist/better-browsing.user.js' }, { combined: true }),
   ...both('X', 'test/x-offline.mjs', { panel: true }),

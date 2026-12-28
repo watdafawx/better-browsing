@@ -441,7 +441,7 @@
     if (!autoOn() || typeof IntersectionObserver !== 'function' || !autoKind(p)) return;
     const box = node.querySelector('.media');
     if (!box || box.classList.contains('blur')) return;   // a veiled NSFW / spoiler card waits for its click
-    autoIO = autoIO || new IntersectionObserver(onAuto, { threshold: [0, 0.6, 0.8, 1] });
+    autoIO = autoIO || bbZone.observer(onAuto, { threshold: [0, 0.6, 0.8, 1] });
     node._autoBox = box;
     autoIO.observe(box);
   }
@@ -471,14 +471,18 @@
   function pickAuto() {
     if (!autoOn() || document.hidden) return;
     if ((RBE.viewerOpen && RBE.viewerOpen()) || (RBE.lightboxOpen && RBE.lightboxOpen())) return;
-    const mid = innerHeight / 2;
+    const mid = bbZone.mid();
     let best = null, bd = Infinity;
     for (const [node, box] of autoVis) {
       if (!box.isConnected || node._autoBox !== box) { autoVis.delete(node); continue; }
       const r = box.getBoundingClientRect(), d = Math.abs((r.top + r.bottom) / 2 - mid);
       if (d < bd) { bd = d; best = node; }
     }
-    if (!best || best.querySelector('.media.playing, .media video')) return;
+    if (!best) return;
+    // scrolled back to a card we paused on the way out: it plays on
+    const was = best.querySelector('.media video');
+    if (was && was.dataset.rbeOffPaused && was.paused && !was.ended) { delete was.dataset.rbeOffPaused; was.play().catch(() => {}); }
+    if (best.querySelector('.media.playing, .media video')) return;
     const p = postOf(best._key);
     if (!p) return;
     best._autoPlayed = true;

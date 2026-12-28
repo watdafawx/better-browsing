@@ -9,6 +9,7 @@ IGB.DEFAULTS = {
   videoUncrop: true,          // feed videos: show the full frame (object-fit: contain) instead of 4:5 crop
   videoLoop: true,
   videoPauseOffscreen: true,
+  videoZone: null,            // {top, bottom}: percent of the screen where videos count as out of view (userscript/zone.js)
   videoPauseOnHide: true,     // pause when the tab is hidden or the window loses focus
   reelsAutoScroll: true,      // Reels tab: when a reel ends, scroll to the next one (like the phone app)
 

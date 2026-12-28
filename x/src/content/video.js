@@ -89,9 +89,17 @@
     }
     return inset;
   };
+  let forced = null;   // a video you clicked outside the pause zone: it counts as in view while it is on screen
+  const zoned = v => bbZone.active() && !bbZone.exempt(v);
   const sc = v => {
     const r = v.getBoundingClientRect();
     if (!r.height || !r.width) return 0;
+    if (zoned(v)) {   // with a pause zone it is all or nothing
+      if (bbZone.test(v)) { if (forced === v) forced = null; return 1; }
+      if (forced === v && r.bottom > 0 && r.top < innerHeight) return 1;
+      if (forced === v) forced = null;
+      return 0;
+    }
     const top = v.getRootNode() !== document ? topInset() : 0;   // only our own (Fast UI) videos sit under it
     const w = Math.min(r.right, innerWidth) - Math.max(r.left, 0);
     const h = Math.min(r.bottom, innerHeight) - Math.max(r.top, top);
@@ -191,7 +199,7 @@
       // the video nearest the middle of the screen wins. The current pick only keeps it while it is
       // about as central as the best one, so scrolling a little never swaps videos but a clearly
       // more central one always takes over (not whichever was playing first while still in view)
-      const mid = innerHeight / 2, dist = v => { const r = v.getBoundingClientRect(); return Math.abs(r.top + r.height / 2 - mid); };
+      const mid = bbZone.mid(), dist = v => { const r = v.getBoundingClientRect(); return Math.abs(r.top + r.height / 2 - mid); };
       best = cand.sort((a, b) => dist(a) - dist(b))[0] || null;
       if (pick && pick !== best && cand.includes(pick) && dist(pick) <= dist(best) + innerHeight * 0.08) best = pick;
       // No video is >=50% in view: keep the current pick playing until it is mostly scrolled away
@@ -231,6 +239,7 @@
     if (s.videoMode !== 'default' && s.videoPauseOffscreen && sc(v) < 0.15 && !userOn(v) && !isPip(v)) { quiet(v); return; }
     if (userOn(v) || barPlay(v)) {         // you started it: it wins, and everything else yields
       userPaused.delete(v);
+      if (zoned(v) && !bbZone.test(v)) forced = v;
       chosen = v;
       setPick(v);
       if (s.videoOneAtATime) for (const o of [...score.keys()]) if (o !== v && !o.paused && managed(o)) quiet(o);
@@ -356,6 +365,12 @@
       schedule(0);
     }
   };
+  bbZone.use(() => (XBB.settings.videoPauseOffscreen ? XBB.settings.videoZone : null), async zone => {
+    const cur = (await XBB.api.storage.sync.get('settings')).settings || {};
+    await XBB.api.storage.sync.set({ settings: Object.assign(cur, { videoZone: zone, videoPauseOffscreen: true }) });
+  });
+  XBB.onSettings(() => bbZone.refresh());
+  bbZone.onChange(() => schedule(0));
   XBB.onDomChange(scan, 200);
   addEventListener('scroll', () => {
     schedule(120);                       // evaluate once scroll pauses/throttles; never force layout mid-scroll

@@ -35,8 +35,14 @@
   addEventListener('blur', () => setTimeout(() => { if (!document.hasFocus()) { blurred = true; pauseAway(); } }));
   addEventListener('focus', () => { blurred = false; resumeAway(); });
 
+  bbZone.use(() => (PIN.settings.videoPauseOffscreen ? PIN.settings.videoZone : null), async zone => {
+    const cur = (await PIN.api.storage.sync.get('settings')).settings || {};
+    await PIN.api.storage.sync.set({ settings: Object.assign(cur, { videoZone: zone, videoPauseOffscreen: true }) });
+  });
+  PIN.onSettings(() => bbZone.refresh());
+
   const seen = new WeakSet();
-  const io = new IntersectionObserver(entries => {
+  const io = bbZone.observer(entries => {
     const s = PIN.settings;
     for (const e of entries) {
       const v = e.target;
@@ -55,7 +61,7 @@
         // back when it returns — unless the user paused it on purpose.
         if (s.videoPauseOffscreen && v._pinPlaying && !v.dataset.pinUserPaused) v.dataset.pinPausedOffscreen = '1';
         else delete v.dataset.pinPausedOffscreen;
-      } else if (e.isIntersecting && v.dataset.pinPausedOffscreen && s.videoMode !== 'off' && !away()) {
+      } else if (e.isIntersecting && (v.dataset.pinPausedOffscreen || (bbZone.active() && v.paused && !v.dataset.pinUserPaused)) && s.videoMode !== 'off' && !away()) {
         delete v.dataset.pinPausedOffscreen;
         v._pinPlaying = true;
         v.play().catch(() => {});

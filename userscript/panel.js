@@ -353,6 +353,7 @@ const bbPanel = ({ cls, html, css, mount, onToggle }) => {
     }
     addEventListener('keydown', onKey, true);
     mount(root, toggle);
+    for (const b of root.querySelectorAll('[data-bb-zone]')) b.addEventListener('click', () => { toggle(); bbZone.edit(); });
     onToggle?.(true);
   }
   return toggle;
