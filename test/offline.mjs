@@ -51,6 +51,7 @@ const fixtures = async route => {
   if (u.pathname.startsWith('/api/user_data_by_account_ids')) return json({});
   if (u.pathname.endsWith('/about.json')) return json({ data: {} });
   if (u.pathname.startsWith('/api/me')) return json({ data: {} });
+  if (u.pathname === '/rbe-zoom.png') return route.fulfill({ status: 200, contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64') });
   if (/\/rbe-clip\d*\.mp4$/.test(u.pathname)) return route.fulfill({ status: 200, contentType: 'video/webm', body: CLIP_BYTES });   // a real, playable clip
   if (u.pathname.endsWith('.m3u8')) return route.fulfill({ status: 404, body: '' });
   if (u.pathname.endsWith('.mp4')) return route.fulfill({ status: 404, body: '' });
@@ -334,6 +335,17 @@ r.us = { built: true };
   await p2.keyboard.type('tacjdko ');
   await p2.keyboard.press('Escape');
   r.us.typed = await p2.evaluate(() => ({ text: document.getElementById('typed')?.value, open: !!document.querySelector('.rbe-lb'), left: document.activeElement?.id !== 'typed' }));
+  await p2.keyboard.press('Escape');
+  // only the left button zooms: a right or middle click is the browser's (menu, new tab)
+  r.us.zoomButtons = await p2.evaluate(async () => {
+    RBE.openLightbox({ scope: 'post', index: 0, postData: { name: 't3_zzz', id: 'zzz', title: 'Photo', author: 'a', subreddit_name_prefixed: 'r/test',
+      permalink: '/r/test/comments/zzz/p/', created_utc: 1, is_self: false, post_hint: 'image', url: 'https://i.redd.it/rbe-zoom.png' } });
+    await new Promise(res => setTimeout(res, 800));
+    const lb = document.querySelector('.rbe-lb'), img = lb.querySelector('img.rbe-lb-media');
+    if (!img) return { html: lb.querySelector('.rbe-lb-stage')?.innerHTML.slice(0, 300) };
+    const press = button => { for (const type of ['pointerdown', 'pointerup']) img.dispatchEvent(new PointerEvent(type, { bubbles: true, button, pointerId: 1, clientX: 400, clientY: 300 })); return lb.classList.contains('zoomed'); };
+    return { right: press(2), middle: press(1), left: press(0), back: press(0) };
+  });
   await p2.keyboard.press('Escape');
   // a plain .mp4 link: silent in the lightbox before, though the post viewer played it with sound.
   // A start the browser refuses (sound blocked) must come back on the next click, not stay muted.
@@ -869,6 +881,7 @@ const checks = {
   'userscript: clicks inside the settings panel keep it open': r.us.openAfterClick === 'video',
   'userscript: image lightbox opens with the gallery': !!r.us.lightbox?.fixed && r.us.lightbox.full && r.us.lightbox.img && r.us.lightbox.count === '1/2',
   'userscript: typing in the lightbox types (no hotkeys), Esc leaves the box first': r.us.typed?.text === 'tacjdko ' && r.us.typed.open && r.us.typed.left,
+  'userscript: only the left button zooms a lightbox image': r.us.zoomButtons && !r.us.zoomButtons.right && !r.us.zoomButtons.middle && r.us.zoomButtons.left && !r.us.zoomButtons.back,
   'userscript: a plain .mp4 link gets sound in the lightbox, and a refused start comes back on the next click': r.us.mp4?.there && r.us.mp4.blockedMuted === true && r.us.mp4.muted === false && Math.abs(r.us.mp4.vol - 0.1) < 0.01 && r.us.mp4.user === null,
   'userscript: the lightbox hands a Reddit video to Reddit\'s own player and takes it back': r.us.orig?.btn && r.us.orig.video && /^https:\/\/embed\.reddit\.com\/r\/test\/comments\/vvv\/post_vvv\/\?embed=true&showmedia=true/.test(r.us.orig.frame) && !/\.js(\?|$)/.test(r.us.orig.frame) && !r.us.orig.videoAfter && r.us.orig.videoBack && r.us.orig.frameGone,
   'userscript: an embedded player stays the provider\'s iframe; the bar opens the provider page': r.us.embedOut?.frame && r.us.embedOut.href === 'https://www.youtube.com/watch?v=abc',

@@ -484,7 +484,8 @@
       this.zoom = 1; this.tx = 0; this.ty = 0;
       let down = null;
       this.stage.addEventListener('pointerdown', e => {
-        if (e.target !== this.media || this.media.tagName !== 'IMG') return;
+        // left button only: a right or middle press is for the browser's menu / new tab, not a zoom
+        if (e.button !== 0 || e.target !== this.media || this.media.tagName !== 'IMG') return;
         down = { x: e.clientX, y: e.clientY, tx: this.tx, ty: this.ty, moved: false };
         this.media.setPointerCapture(e.pointerId);
       });
