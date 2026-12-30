@@ -99,7 +99,8 @@
     if (signal) { if (signal.aborted) ctl.abort(); else signal.addEventListener('abort', onAbort, { once: true }); }
     const timer = setTimeout(() => ctl.abort('timeout'), timeoutMs);
     try {
-      const r = await pageFetch(url, { credentials: 'include', headers: { Accept: 'text/html' }, signal: ctl.signal });
+      // no-store: a restored Firefox tab answered the fixed reload-url from its cache (max-age=1 or not): yesterday's feed
+      const r = await pageFetch(url, { credentials: 'include', cache: 'no-store', headers: { Accept: 'text/html' }, signal: ctl.signal });
       const text = r.ok ? await r.text() : '';
       return { status: r.status, text, url: r.redirected ? r.url : '', retryAfter: Number(r.headers.get('retry-after')) || 0 };
     } catch (e) {

@@ -86,7 +86,12 @@
     if (v.started) return;
     v.started = true;
     v.loading = true; foot();
+    // temporary: in Zen the landed Home is fetched again (2026-12-30); record what the choice saw on this load's first view
+    const why = document.documentElement.hasAttribute('data-rbe-first') ? null : { url: v.url, landed: landedUrl,
+      here: location.pathname + location.search, feed: !!fast.parse.isFeedPage(document), ready: document.readyState };
+    if (why) document.documentElement.setAttribute('data-rbe-first', JSON.stringify(why));
     const r = await fast.api.first(v.url, { seen: v.seen, allowLanded: v.url === landedUrl });
+    if (why) document.documentElement.setAttribute('data-rbe-first', JSON.stringify(Object.assign(why, { kind: r.kind, posts: r.posts.length })));
     v.loading = false;
     take(v, r, true);
   }
