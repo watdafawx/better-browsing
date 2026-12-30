@@ -152,7 +152,7 @@
 
   function landed(opts = {}) {
     try {
-      const parsed = P().root(document, { seen: opts.seen });
+      const parsed = P().root(P().landedNode(document), { seen: opts.seen });
       const bad = guard(parsed, true);
       if (bad) { breaker.open(opts.source || 'feed', 'landed page: ' + bad); return result('drift', { why: bad }); }
       if (parsed.reload) learnReload(location.href, parsed.reload);
@@ -162,7 +162,7 @@
 
   function first(routeUrl, opts = {}) {
     const key = routeKey(routeUrl);
-    if (opts.allowLanded !== false && key && key === routeKey(location.href) && P().isFeedPage(document)) return Promise.resolve(landed(opts));
+    if (opts.allowLanded !== false && key && key === routeKey(location.href) && P().isFeedPage(P().landedNode(document))) return Promise.resolve(landed(opts));
     const re = learned().reload[key];
     if (re && allowed(re)) {
       // A stale learned URL must not trip the route's breaker: it gets its own, and the document is the fallback.

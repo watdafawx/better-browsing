@@ -253,5 +253,15 @@
     return out;
   }
 
-  fast.parse = { html, root, record, isFeedPage, communities };
+  // The landed document as we read it. A streamed page (Home) whose chunks Reddit's script has not swapped in yet
+  // (seen in Zen; Chrome applies <template for> itself) has no feed in sight: read an unwrapped, inert copy.
+  function landedNode(doc) {
+    if (isFeedPage(doc) || !doc.body || !doc.querySelector('template[for]')) return doc;
+    const t = document.createElement('template');
+    t.innerHTML = doc.body.innerHTML;
+    for (let i = 0, tpl; i < 50 && (tpl = t.content.querySelector('template[for]')); i++) tpl.replaceWith(tpl.content);
+    return isFeedPage(t.content) ? t.content : doc;
+  }
+
+  fast.parse = { html, root, record, isFeedPage, landedNode, communities };
 })();

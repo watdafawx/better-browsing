@@ -102,6 +102,18 @@ const mark = () => reqs.length;
 const since = i => reqs.slice(i);
 const shadow = 'rbe-fast';
 
+// ---------- landed on a streamed document whose chunks are not swapped in yet ----------
+{
+  const { ctx, page } = await newPage({ fastUi: true });
+  const i = mark();
+  await page.goto('https://www.reddit.com/r/streamsub/');
+  const shown = await page.waitForFunction(() => document.querySelector('rbe-fast')?.shadowRoot.querySelector('.card[data-id="t3_fff002"], .card[data-id="fff002"]'), null, { timeout: 5000 }).then(() => true).catch(() => false);
+  await page.waitForTimeout(300);
+  const own = since(i).filter(x => x.url === '/r/streamsub/' || /community-more-posts/.test(x.url));
+  check('landed streamed document: posts read from <template for> chunks, 0 extra requests', shown && own.length === 1, own);
+  await ctx.close();
+}
+
 // ---------- off: never mounts ----------
 {
   const { ctx, page } = await newPage({ fastUi: false });
